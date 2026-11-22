@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import __version__
-from .app.spec import Check, GameSpec, Input, MapSource, Spec, Task, game_folders
+from .app.spec import Check, GameSpec, Input, MapSource, Replays, Spec, Task, game_folders
 
 TOOL = "heat3d-ac"
 #: Courses made by an older version than this are `outdated` (bump when the output changes).
@@ -114,6 +114,11 @@ SPEC = Spec(
             help="each replay into one session file with every car",
         ),
     ],
+    # `heat3d-assettocorsa convert <replay> -o <out>`, as the 3DHeat Library runs every replay reader.
+    replays=Replays(
+        game="assetto-corsa", extensions=(".acreplay",),
+        convert=lambda replay, out: [TOOL, "convert", str(replay), "-o", str(out), *_install_args()],
+    ),
     min_free_gb=2.0,
     notice="Not affiliated with or endorsed by the makers or publishers of Assetto Corsa.",
 )

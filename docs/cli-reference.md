@@ -127,6 +127,11 @@ options:
   --install INSTALL  the game's folder, when it is in no Steam library
 ```
 
+The standalone program takes the same as the 3DHeat Library runs every replay reader:
+`heat3d-assettocorsa convert <replay>... -o <out> [--progress-json]` (each replay in turn, one JSON
+line per step with `--progress-json`) and `heat3d-assettocorsa info <replay> --json` (what the file
+says without converting it).
+
 ## paks
 
 ```text

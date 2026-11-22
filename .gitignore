@@ -32,3 +32,7 @@ replays/
 .claude/
 *.jsonl
 *.log
+# the window's own images (logo, icons): ours, not game data
+!*/app/assets/*.png
+!docs/assets/tool-64.png
+!docs/assets/favicon.ico

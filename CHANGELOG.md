@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0
+
+- Its own icon: the 3DHeat cube with an "AC" text badge (letters in 3DHeat's colours), as the program,
+  window, taskbar and docs icon.
+- A new window: the 3DHeat look in dark and light (follows the system, switchable), the logo and icon,
+  sharp at any display scaling. Four steps that fill the window: find the game (each requirement with its
+  fix), choose (track layouts ticked when there is something to do, filters, search; the car file,
+  catalogue and replays with their fields inline), work (progress, time left, cancel), done (open in
+  3DHeat, open the output folder, and for a failure what went wrong and what to do).
+- No console window on Windows: the program is a window program. From a terminal it still prints as
+  before; `heat3d-assettocorsa-cli.cmd` beside it waits for it in a terminal and passes its exit code.
+- `heat3d-assettocorsa convert <replay>... -o <out> [--progress-json]` and `info <replay> --json`, as the
+  3DHeat Library runs every replay reader.
+- The update offer in the same look: Update now / Later / Skip this version.
+- CI draws every page and dialog of the window and checks the Windows build is a window program.
+
 ## 0.1.0
 
 - Track layouts (the game's and mods') as courses: physical surfaces, racing line, pit lane, start/finish and sector
