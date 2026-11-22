@@ -1,0 +1,169 @@
+"""The readers and exports on a made-up install (tests/fixtures.py) and made-up replays."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import struct
+
+import numpy as np
+import pytest
+
+from heat3d_ext_ac import ai, cars, cli, kn5, replay, track
+from heat3d_ext_ac.others import pak_info
+from tests.fixtures import make_install, ring
+
+
+@pytest.fixture()
+def install(tmp_path):
+    return make_install(tmp_path)
+
+
+def test_kn5_round_trip_and_world_positions(tmp_path):
+    f = tmp_path / "m.kn5"
+    m = np.eye(4)
+    m[3, :3] = (10, 0, 5)
+    kn5.write(f, [("dummy", "AC_TIME_0_L", list(m.flatten()), [("mesh", "1ROAD", [(0, 0, 0), (1, 0, 0), (0, 0, 1)], [(0, 1, 2)], 0)])], version=6)
+    model = kn5.read(f)
+    assert model.version == 6 and model.dummy("AC_TIME_0_L").position == (10.0, 0.0, 5.0)
+    (mesh,) = model.meshes
+    assert mesh.path == ("root", "AC_TIME_0_L")
+    assert mesh.world_positions()[1].tolist() == [11.0, 0.0, 5.0]
+
+
+def test_a_file_that_is_not_plain_is_refused_not_guessed(tmp_path):
+    f = tmp_path / "x.kn5"
+    f.write_bytes(b"sc6969" + struct.pack("<i", 5) + b"\xff" * 64)
+    with pytest.raises(kn5.Unreadable):
+        kn5.read(f)
+    g = tmp_path / "y.kn5"
+    g.write_bytes(b"\x00protected" * 20)
+    assert not kn5.is_plain(g)
+
+
+def test_ai_line_and_its_edges(tmp_path):
+    f = tmp_path / "fast_lane.ai"
+    ai.write(f, ring(), sides=5.0)
+    line = ai.read(f)
+    assert len(line.positions) == 400 and line.length == pytest.approx(2 * np.pi * 100, rel=0.01)
+    left, right = line.edges()
+    assert np.linalg.norm(left - right, axis=1).mean() == pytest.approx(10.0, rel=0.01)
+
+
+def test_tracks_and_layouts_mods_included(install):
+    layouts = track.all_layouts(install)
+    ids = sorted(l.id for l in layouts)
+    assert ids == ["mod_oval", "test_ring@full", "test_ring@short"]
+    full = next(l for l in layouts if l.id == "test_ring@full")
+    assert full.title == "Test Ring full" and full.length() == 628.0 and full.ui["pitboxes"] == "12"
+    assert full.origin == "mod"
+
+
+def test_a_layout_as_a_course(install, tmp_path):
+    lay = track.find_layout(install, "test_ring", "short")
+    written = track.write(lay, tmp_path / "out")
+    glb_path, info_path = written
+    assert glb_path.name == "test_ring__short.glb" and glb_path.read_bytes()[:4] == b"glTF"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    assert info["layout"] == "short" and info["parts"]["ground:road"] > 0 and info["parts"]["ground:kerbs"] > 0
+    assert info["parts"]["structure:barriers"] > 0 and "scenery:objects" not in info["parts"]
+    assert info["timing"][0]["index"] == 0 and info["timing"][1]["left"] == [100.0, 0.0, 92.0]
+    assert info["grid"][0] == [-5.0, 0.0, 0.0] and len(info["pits"]) == 1
+    assert len(info["racingLine"]["x"]) == 400 and "pitLane" in info and info["length"] == 628.0
+    # The scenery only when asked for.
+    info2 = track.build(lay, scenery=True, log=lambda *_: None).info
+    assert info2["parts"]["scenery:objects"] > 0
+
+
+def test_cli_course_from_a_session_file_picks_the_driven_layout(install, tmp_path, capsys):
+    pts = ring(60.0)
+    session = {"format": "heat3d-session", "game": "assetto-corsa", "track": "test_ring", "laps": [
+        {"format": "heat3d-lap", "channels": {"x": pts[:, 0].tolist(), "z": pts[:, 2].tolist()}}]}
+    f = tmp_path / "s.session.json"
+    f.write_text(json.dumps(session), encoding="utf-8")
+    assert cli.main(["course", str(f), "--install", str(install), "-o", str(tmp_path / "c")]) == 0
+    assert (tmp_path / "c" / "test_ring__short.glb").is_file()
+    assert cli.main(["course", "nope", "--install", str(install)]) == 2
+
+
+def test_the_car_file_has_each_car_in_its_own_shape(install, tmp_path):
+    out = tmp_path / "ac.h3dcars"
+    res = cars.build_pack(install, out, log=lambda *_: None)
+    assert res["cars"] == 1 and "other_coupe" in res["skipped"]
+    raw = gzip.decompress(out.read_bytes())
+    assert raw[:8] == b"H3DCARS1"
+    n = struct.unpack_from("<I", raw, 8)[0]
+    header = json.loads(raw[12 : 12 + n])
+    (car,) = header["cars"]
+    assert header["game"] == "assetto-corsa" and car["key"] == "testa_roadster"
+    assert car["make"] == "Testa" and car["model"] == "Roadster 2015" and car["year"] == 2015
+    # True size: 4.1 m long, the roof at 1.25 m over the road (the wheels' bottoms).
+    assert car["length"] == pytest.approx(4.1, abs=0.01) and car["height"] == pytest.approx(1.25, abs=0.01)
+    fl, fr, rl, rr = car["wheels"]
+    # Front ahead of rear, left on the left (x negative) whichever way the model's world is.
+    assert fl[2] > rl[2] and fl[0] < 0 < fr[0] and fl[3] == pytest.approx(0.33, abs=0.01)
+
+
+def test_catalogue_cards(install, capsys):
+    assert cli.main(["catalogue", "--json", "--install", str(install)]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    card = next(c for c in doc["cars"] if c["id"] == "testa_roadster")
+    assert card["powerBhp"] == 300 and card["weightKg"] == 1100 and card["drivetrain"] == "RWD" and card["class"] == "street"
+    ring_track = next(t for t in doc["tracks"] if t["id"] == "test_ring")
+    assert [l["layout"] for l in ring_track["layouts"]] == ["full", "short"]
+
+
+def _replay(tmp_path, laps=2.5):
+    n = int(laps * 2 * np.pi * 100 / 30 / 0.03)
+    a = np.arange(n) * 0.03 * 30 / 100 - 0.05  # from just before the line, as from a grid
+    mine = np.c_[100 * np.sin(a), np.zeros(n), 100 * (1 - np.cos(a))]
+    other = np.c_[100 * np.sin(a - 0.2), np.zeros(n), 100 * (1 - np.cos(a - 0.2))]
+    f = tmp_path / "AC_test_R"
+    replay.write_test_replay(f, [("testa_roadster", "Me", mine), ("testa_roadster", "Them", other)], track="test_ring")
+    return f
+
+
+def test_replay_reads_every_car(tmp_path):
+    rep = replay.read(_replay(tmp_path))
+    assert rep.track == "test_ring" and rep.dt == pytest.approx(0.03) and len(rep.cars) == 2
+    ch = replay.channels(rep.cars[0], rep.dt)
+    assert np.median(ch["speed"]) == pytest.approx(30.0, rel=0.02)
+    assert ch["gear"][0] == 3 and ch["throttle"][0] == 1.0 and ch["rpm"][0] == 6000
+    # Heading from the axles: along the circle.
+    assert ch["yaw"][0] == pytest.approx(np.pi / 2, abs=0.05)
+
+
+def test_replay_session_cut_at_the_start_line(tmp_path):
+    rep = replay.read(_replay(tmp_path))
+    gate = ((0.0, 0.0, -8.0), (0.0, 0.0, 8.0))
+    doc = replay.session(rep, gate=gate)
+    assert doc["format"] == "heat3d-session" and doc["track"] == "test_ring"
+    complete = [l for l in doc["laps"] if l["lap"]["complete"]]
+    assert len(complete) == 2 and complete[0]["lap"]["seconds"] == pytest.approx(2 * np.pi * 100 / 30, abs=0.1)
+    assert doc["others"][0]["car"]["name"] == "Them" and doc["others"][0]["car"]["id"] == "testa_roadster"
+    # Without the track: one run per car.
+    assert [l["lap"]["complete"] for l in replay.session(rep)["laps"]] == [False]
+
+
+def test_convert_with_the_install_names_cars_and_cuts_laps(install, tmp_path, capsys):
+    f = _replay(tmp_path)
+    assert replay.is_replay(f)
+    assert cli.main(["convert", str(f), "-o", str(tmp_path / "out"), "--install", str(install)]) == 0
+    doc = json.loads((tmp_path / "out" / "AC_test_R.session.json").read_text(encoding="utf-8"))
+    assert doc["car"]["name"] == "Testa Roadster 2015"
+    assert sum(l["lap"]["complete"] for l in doc["laps"]) == 2
+
+
+def test_a_replay_of_another_version_is_refused(tmp_path):
+    f = tmp_path / "r"
+    f.write_bytes(struct.pack("<i", 14) + b"\x00" * 64)
+    with pytest.raises(replay.Unreadable):
+        replay.read(f)
+
+
+def test_pak_closing_record(tmp_path):
+    f = tmp_path / "a.pak"
+    tail = b"\x11" * 16 + b"\x01" + struct.pack("<Ii", 0x5A6F12E1, 8) + b"\x00" * 40
+    f.write_bytes(b"\x00" * 1000 + tail)
+    info = pak_info(f)
+    assert info["pak"] and info["encryptedIndex"] and info["version"] == 8 and info["keyed"]
