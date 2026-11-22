@@ -1,0 +1,138 @@
+---
+title: Home
+nav_order: 1
+---
+
+# 3DHeat Assetto Corsa
+
+**What is it?** This tool reads Assetto Corsa from your own install and gives
+the [3DHeat](https://github.com/Holdi601/3DHeat) viewer what it needs to show
+your driving on the real track:
+
+- every **track layout** as a 3D course: the road, kerbs, grass, sand and
+  barriers, the **racing line**, the **pit lane**, the **start and finish
+  line** and the **sector lines**, the grid and the pit boxes; the game's
+  tracks and mod tracks alike;
+- a **car file** with every car in its own shape at its true size, for the
+  Race tab;
+- the **catalogue**: each car's class, power, torque, weight and drivetrain,
+  each track's layouts and lengths;
+- your **replays** (`.acreplay`) as session files: every car of the replay,
+  where it was and what it did, 33 times a second.
+
+**Why would I use it?** To analyse your Assetto Corsa laps on the real track -
+braking points, lines and corners in 3D, your car against the others.
+
+**Example:** `heat3d-ac course my_session.json` -> `ks_nurburgring__layout_gp_a.glb`
+and `ks_nurburgring__layout_gp_a.course.json`, in the game's own coordinates:
+they drop into the viewer under the laps.
+
+Each game reader of 3DHeat is its own small project with its own licence file,
+releases and issue tracker, so it can be installed, updated, maintained - or
+withdrawn on a rights holder's request - on its own.
+
+Everything it writes stays on your machine.
+
+## Quick start
+
+You need: Windows (or Linux with Steam), [Python](https://www.python.org/downloads/)
+3.10 or later, and Assetto Corsa installed. No Git is needed.
+
+1. Install the tool:
+
+   ```bash
+   python -m pip install https://github.com/Holdi601/3DHeat-Ext-AssettoCorsa/archive/refs/tags/v0.1.0.zip
+   ```
+
+2. Check that the game is found, and list its tracks (a game outside the Steam
+   libraries needs `--install "<game folder>"`):
+
+   ```bash
+   heat3d-ac games
+   heat3d-ac tracks
+   ```
+
+3. Record a session with [3DHeat GameCapture](https://github.com/Holdi601/3DHeat-GameCapture)
+   (`python -m heat3d_capture telemetry --game ac -o laps`, drive, Ctrl+C), then
+   export its track and the car file:
+
+   ```bash
+   heat3d-ac course laps\<date>_ac_session.json
+   heat3d-ac cars -o assetto-corsa.h3dcars
+   ```
+
+4. In the [3DHeat viewer](https://github.com/Holdi601/3DHeat#quick-start):
+   **Background / level -> 3D model...** and pick the `.glb`; the **Race
+   analysis** tab, **Load lap files...** and pick the session file (and the
+   `.h3dcars` file once, for the cars' shapes).
+
+Replays instead of a recording: `heat3d-ac replays` lists the ones in your
+Documents folder, `heat3d-ac convert <replay> -o sessions` turns each into a
+session file (with the install found, the replay's laps are cut at the track's
+start line and the cars are named as the game names them).
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `games [--json]` | which of Assetto Corsa, ACC and AC EVO are installed, and the replay folders |
+| `tracks [--json]` | every track and layout, the game's and mods', with name, length and origin |
+| `course <lap or session file \| track[@layout]>` | one layout as a course: `<track>__<layout>.glb` and `.course.json`; from a lap file the layout is the one it names, or the one whose racing line the lap follows |
+| `cars [-o file.h3dcars] [--only ID...]` | every car's shape in one car file |
+| `catalogue [--json] [-o file]` | the cars' cards and the tracks' layouts |
+| `replays [folder]` | the replays found |
+| `convert <replay or folder> [-o out]` | replays into `heat3d-session` files, one per replay |
+| `paks [--game acc\|acevo] [--json]` | ACC and AC EVO: what their archives allow (see below) |
+
+`course` options: `-o FOLDER` (default `$HEAT3D_LEVELS/assetto-corsa/courses`,
+else here), `--scenery` (also buildings, stands and trees), `--detail-budget N`
+(a ceiling on the scenery's triangles). Every command takes `--install FOLDER`.
+
+Exit status: 0 done; 1 reading or writing failed; 2 nothing found (no
+install, no such track or replay; the message says which).
+
+## The standalone program
+
+Release builds (Windows, Linux) need no Python. Without arguments the program
+opens a window; `heat3d-assettocorsa status --json` lists every track layout as
+`new`, `changed`, `outdated` or `current` against what was exported before
+(mod tracks installed later show up as `new`), and `extract --new` exports
+those. The 3DHeat viewer's extractor manager drives it the same way.
+
+## What comes out
+
+**The course** (`.glb`, metres, Y up, the game's own world coordinates - the
+same frame as the telemetry and the replays, so a lap lies on it without a
+transform): one part per kind of surface, from the track's physical surfaces
+(`data/surfaces.ini` names them): `ground:road`, `ground:kerbs`,
+`ground:terrain`, `ground:sand`, `structure:barriers`, with `--scenery` also
+`scenery:objects`; the racing line (`line:racing`) and the pit lane
+(`line:pit`) as thin ribbons; the start and finish line
+(`marker:start-finish`) and the sector lines (`marker:sector N`).
+
+**The course's card** (`.course.json`, `heat3d-ac-track`): the track and
+layout, the name, length, pit boxes and country from the track's own card,
+the racing line with the speed, throttle and brake the game's AI plans along
+it and the room either side of it, the pit lane, the timing lines
+(`AC_TIME_n`), the grid (`AC_START_n`), the pit boxes (`AC_PIT_n`) and, for
+point-to-point layouts, the start and finish gates.
+
+**The car file** (`.h3dcars`): per car its folder name (the id the telemetry
+and the replays name it by), make, model, year, length, height, and its four
+wheels; the shape from the car's least detailed model, simplified to at most
+30,000 faces. Cars whose model is not a plain file keep their card only and are
+listed as skipped. A car's physics file (`data.acd`) is not opened.
+
+**The session file** from a replay (`heat3d-session`): the replay's first car
+(the player's) as laps, every other car under `others` with its driver's name
+as the replay gives it.
+
+## ACC and AC EVO
+
+Their telemetry is recorded by GameCapture (`--game acc`, `--game acevo`). Their
+tracks and cars are not exported yet: `paks` reports, for ACC, whether each
+Unreal archive's index is encrypted (read from the archive's closing record and
+nothing else; an encrypted archive is left closed), and for AC EVO which kinds
+of files the install has.
+
+See also: [Command reference](cli-reference.md), [Terms and licence](terms.md).

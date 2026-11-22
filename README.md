@@ -22,6 +22,9 @@ braking points, lines and corners in 3D, your car against the others.
 and `ks_nurburgring__layout_gp_a.course.json`, in the game's own coordinates:
 they drop into the viewer under the laps.
 
+**Documentation:** [holdi601.github.io/3DHeat-Ext-AssettoCorsa](https://holdi601.github.io/3DHeat-Ext-AssettoCorsa/)
+(English), with the [command reference](https://holdi601.github.io/3DHeat-Ext-AssettoCorsa/cli-reference.html).
+
 Each game reader of 3DHeat is its own small project with its own licence file,
 releases and issue tracker, so it can be installed, updated, maintained - or
 withdrawn on a rights holder's request - on its own.
