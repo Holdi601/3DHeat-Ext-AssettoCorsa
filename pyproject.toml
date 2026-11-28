@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heat3d-ext-ac"
-version = "0.2.0"
+version = "0.3.0"
 description = "Assetto Corsa tracks, cars and replays from your own install, for the 3DHeat viewer: track layouts as courses with the racing line, pit lane and timing lines, a car file with every car's shape, the catalogue, and replays as session files"
 readme = "README.md"
 license = { file = "LICENSE" }

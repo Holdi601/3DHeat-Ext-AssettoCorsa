@@ -84,7 +84,8 @@
           "heat3d-assettocorsa",
           "heat3d-ac"
         ],
-        "output": "parquet"
+        "output": "parquet",
+        "currentFrom": "0.2.0"
       }
     }
   ],
