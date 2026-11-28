@@ -33,6 +33,12 @@ Everything it writes stays on your machine.
 
 The window walks through four steps (find the game, choose, work, done) in the 3DHeat look, dark or light. On Windows the program opens only its window, with no console window; in a terminal it prints as usual, and `heat3d-assettocorsa-cli.cmd` in the same folder makes the terminal wait for it and pass on its exit code.
 
+## In 3DHeat
+
+Install it from the Games page of 3DHeat: 3DHeat installs it and runs it for you. The manifest
+[`plugin.json`](plugin.json) in this repository, also beside the program in every release, tells 3DHeat
+what the tool does, which games it is for and how to call it.
+
 ## Quick start
 
 You need: Windows (or Linux with Steam), [Python](https://www.python.org/downloads/)

@@ -1,0 +1,117 @@
+{
+  "format": "3dheat-plugin",
+  "version": 1,
+  "id": "assettocorsa",
+  "name": "Assetto Corsa",
+  "kind": "game",
+  "what": "Track layouts as courses with the racing line, your replays, and your laps from the game's telemetry",
+  "games": [
+    {
+      "id": "assettocorsa",
+      "name": "Assetto Corsa"
+    }
+  ],
+  "platforms": [
+    "windows-x64",
+    "linux-x64"
+  ],
+  "icon": "icon-64.png",
+  "programs": [
+    {
+      "id": "heat3d-assettocorsa",
+      "repo": "Holdi601/3DHeat-Ext-AssettoCorsa",
+      "verbs": {
+        "check": [
+          "--check",
+          "--json"
+        ],
+        "status": [
+          "status",
+          "--json"
+        ],
+        "extract": [
+          "extract",
+          "{maps}",
+          "--progress-json"
+        ],
+        "convert": [
+          "convert",
+          "{input}",
+          "-o",
+          "{out}"
+        ],
+        "info": [
+          "info",
+          "--json",
+          "{input}"
+        ],
+        "catalog": [
+          "heat3d-ac",
+          "catalogue",
+          "-o",
+          "{levels}/assetto-corsa/catalogue.json"
+        ]
+      }
+    }
+  ],
+  "companions": [
+    "heat3d-gamecapture"
+  ],
+  "capabilities": {
+    "maps": {
+      "program": "heat3d-assettocorsa"
+    },
+    "replays": {
+      "program": "heat3d-assettocorsa"
+    },
+    "catalogue": {
+      "program": "heat3d-assettocorsa",
+      "verb": "catalog"
+    }
+  },
+  "replays": [
+    {
+      "game": "assettocorsa",
+      "format": "acreplay",
+      "patterns": [
+        "*.acreplay"
+      ],
+      "folders": [
+        "{documents}/Assetto Corsa/replay"
+      ],
+      "converter": {
+        "names": [
+          "heat3d-assettocorsa",
+          "heat3d-ac"
+        ],
+        "output": "parquet"
+      }
+    }
+  ],
+  "newContent": {
+    "verb": "status",
+    "everyHours": 6,
+    "whileGameClosed": true,
+    "autoExtract": [
+      "new"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "game",
+      "label": "The game installed on this computer",
+      "auto": false
+    }
+  ],
+  "detect": {
+    "steam": [
+      "assettocorsa",
+      "Assetto Corsa Competizione",
+      "Assetto Corsa EVO"
+    ],
+    "processes": [
+      "acs.exe",
+      "AC2-Win64-Shipping.exe"
+    ]
+  }
+}
