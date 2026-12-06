@@ -17,7 +17,8 @@ class Part:
     name: str
     positions: np.ndarray  # (n, 3)
     triangles: np.ndarray  # (m, 3)
-    colour: tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)  # linear RGBA
+    #: RGBA 0-1 as it is seen (sRGB-encoded, like the textures), alpha for BLEND.
+    colour: tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
     #: (n, 2) texture coordinates, with `image` an index into the images given to `write`.
     uvs: np.ndarray | None = None
     image: int | None = None
@@ -67,7 +68,8 @@ def write(path: str | Path, parts: list[Part], *, extras: dict | None = None,
     Write the parts; returns the bytes written. Empty parts are left out.
 
     A primitive without a texture carries its material's colour as COLOR_0
-    too (as well as baseColorFactor), for readers that take colours per vertex.
+    (as it is seen, like a texture's texels), with a white baseColorFactor so
+    the two do not multiply; a textured one has no COLOR_0.
     `images` are (encoded bytes, mime type), embedded once each.
     """
     blob = bytearray()
@@ -100,7 +102,8 @@ def write(path: str | Path, parts: list[Part], *, extras: dict | None = None,
             if part.alpha == "BLEND":
                 pbr["baseColorFactor"] = [1.0, 1.0, 1.0, float(part.colour[3])]
         else:
-            pbr["baseColorFactor"] = [float(c) for c in part.colour]
+            # The colour is COLOR_0's; a white factor keeps factor x COLOR_0 that colour.
+            pbr["baseColorFactor"] = [1.0, 1.0, 1.0, float(part.colour[3])]
         m: dict = {"name": part.material or part.name, "pbrMetallicRoughness": pbr, "doubleSided": True}
         if part.alpha == "MASK":
             m.update(alphaMode="MASK", alphaCutoff=float(part.cutoff))
@@ -136,7 +139,7 @@ def write(path: str | Path, parts: list[Part], *, extras: dict | None = None,
             accessors.append({"bufferView": add(uv.tobytes(), 34962), "componentType": 5126, "count": len(uv), "type": "VEC2"})
             attributes["TEXCOORD_0"] = len(accessors) - 1
         else:
-            # Untextured: the material's colour as COLOR_0 too (linear, as glTF stores it).
+            # Untextured: the material's colour per vertex.
             rgba = np.clip(np.round(np.asarray(part.colour, dtype=np.float64) * 255), 0, 255).astype(np.uint8)
             colours = np.ascontiguousarray(np.tile(rgba, (len(pos), 1)))
             accessors.append({"bufferView": add(colours.tobytes(), 34962), "componentType": 5121, "normalized": True,

@@ -114,7 +114,7 @@ PNG with `alphaMode` MASK where the game cuts the surface out - trees, fences,
 flags; BLEND for glass; at most 512 pixels across; a newer copy in the track's
 `skins/default` wins). Layered ground (`ksMultilayer`) and detail maps
 (`ksPerPixelMultiMap`) are baked into one image; a surface without a readable
-texture has its colour as `baseColorFactor` and `COLOR_0`. Parts: the physical
+texture is drawn in its colour (`COLOR_0`, with a white `baseColorFactor`). Parts: the physical
 surfaces the game draws (`data/surfaces.ini` names them) as `ground:road`,
 `ground:kerbs`, `ground:terrain`, `ground:sand`, `structure:barriers`; the other
 painted ground as `ground:surface`; `structure:objects` and `structure:trees`;

@@ -144,11 +144,6 @@ def bake(material, diffuse: np.ndarray, detail_of, largest: int = LARGEST, grass
     return diffuse
 
 
-def srgb_to_linear(c: np.ndarray) -> np.ndarray:
-    c = np.asarray(c, dtype=np.float64)
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-
-
 @dataclass
 class Look:
     """How one material is drawn: its image (or none), alpha mode and colour."""
@@ -156,7 +151,7 @@ class Look:
     image: int | None  # index into Shelf.images
     alpha: str  # OPAQUE | MASK | BLEND
     cutoff: float
-    colour: tuple[float, float, float, float]  # linear RGBA: the texture's average, or a flat colour
+    colour: tuple[float, float, float, float]  # RGBA as seen: the texture's average, or a flat colour
     skip: bool = False  # nothing of it would be seen (an all-clear decal)
 
 
@@ -239,7 +234,7 @@ class Shelf:
         rgb = image[:, :, :3].reshape(-1, 3)
         solid = a.reshape(-1) >= 128
         mean = rgb[solid].mean(axis=0) if solid.any() else rgb.mean(axis=0)
-        colour = tuple(float(v) for v in srgb_to_linear(mean / 255.0)) + (1.0,)
+        colour = tuple(float(v) for v in mean / 255.0) + (1.0,)
         words = f"{material.name} {material.shader} {name}".lower()
         glass = material.blend == 1 and any(w in words for w in GLASS_WORDS)
         cut = material.alpha_tested or material.shader in CUTOUT_SHADERS or (material.blend in (1, 2) and not glass)

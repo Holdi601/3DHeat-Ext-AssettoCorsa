@@ -7,7 +7,8 @@
   in `skins/default` wins), at most 512 pixels across, JPEG; PNG with `alphaMode` MASK where the game cuts the
   surface out (alpha-tested shaders: trees, fences, flags, see-through decals), BLEND for glass. Layered ground
   (`ksMultilayer`: diffuse x detail layers by mask) and detail maps (`ksPerPixelMultiMap`) are baked into one
-  image; ground the game leaves black under its 3D grass takes the grass colour.
+  image; ground the game leaves black under its 3D grass takes the grass colour. A surface without a readable
+  texture is drawn in its colour as `COLOR_0` (with a white `baseColorFactor`, so the two do not multiply).
 - The physics meshes the game does not draw are `nav:<surface>` parts (picked, not drawn), so they no longer
   cover the painted road. 3D grass blades (`ksGrass`) and far-away stand-ins (`lod in` > 0) are left out.
 - `course`: scenery is the default (`--no-scenery` for the old output), `--no-textures` for flat colours.
