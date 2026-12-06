@@ -9,8 +9,9 @@ nav_order: 1
 the [3DHeat](https://github.com/Holdi601/3DHeat) viewer what it needs to show
 your driving on the real track:
 
-- every **track layout** as a 3D course: the road, kerbs, grass, sand and
-  barriers, the **racing line**, the **pit lane**, the **start and finish
+- every **track layout** as a 3D course, drawn as the game draws it: the road,
+  kerbs, grass, sand, barriers, buildings, stands, trees and fences with their
+  textures, the **racing line**, the **pit lane**, the **start and finish
   line** and the **sector lines**, the grid and the pit boxes; the game's
   tracks and mod tracks alike;
 - a **car file** with every car in its own shape at its true size, for the
@@ -84,8 +85,8 @@ start line and the cars are named as the game names them).
 | `convert <replay or folder> [-o out]` | replays into `heat3d-session` files, one per replay |
 
 `course` options: `-o FOLDER` (default `$HEAT3D_LEVELS/assetto-corsa/courses`,
-else here), `--scenery` (also buildings, stands and trees), `--detail-budget N`
-(a ceiling on the scenery's triangles). Every command takes `--install FOLDER`.
+else here), `--no-scenery` (only the physical surfaces), `--no-textures` (flat
+colours), `--detail-budget N` (a ceiling on the scenery's triangles). Every command takes `--install FOLDER`.
 
 Exit status: 0 done; 1 reading or writing failed; 2 nothing found (no
 install, no such track or replay; the message says which).
@@ -102,10 +103,18 @@ those. The 3DHeat viewer's extractor manager drives it the same way.
 
 **The course** (`.glb`, metres, Y up, the game's own world coordinates - the
 same frame as the telemetry and the replays, so a lap lies on it without a
-transform): one part per kind of surface, from the track's physical surfaces
-(`data/surfaces.ini` names them): `ground:road`, `ground:kerbs`,
-`ground:terrain`, `ground:sand`, `structure:barriers`, with `--scenery` also
-`scenery:objects`; the racing line (`line:racing`) and the pit lane
+transform): every mesh the game draws, with its base-colour texture (JPEG, or
+PNG with `alphaMode` MASK where the game cuts the surface out - trees, fences,
+flags; BLEND for glass; at most 512 pixels across; a newer copy in the track's
+`skins/default` wins). Layered ground (`ksMultilayer`) and detail maps
+(`ksPerPixelMultiMap`) are baked into one image; a surface without a readable
+texture has its colour as `baseColorFactor` and `COLOR_0`. Parts: the physical
+surfaces the game draws (`data/surfaces.ini` names them) as `ground:road`,
+`ground:kerbs`, `ground:terrain`, `ground:sand`, `structure:barriers`; the other
+painted ground as `ground:surface`; `structure:objects` and `structure:trees`;
+the physics meshes the game does not draw as `nav:<surface>` (kept, not drawn).
+The 3D grass blades and the far-away stand-ins are left out. With
+`--no-scenery` only the physical surfaces are written, drawn; the racing line (`line:racing`) and the pit lane
 (`line:pit`) as thin ribbons; the start and finish line
 (`marker:start-finish`) and the sector lines (`marker:sector N`).
 

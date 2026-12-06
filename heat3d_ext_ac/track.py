@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, ai, glb, kn5
+from . import textures as T
 from .install import read_ini, read_json
 
 #: Tracks the game itself ships without the `ks_` prefix.
@@ -51,11 +52,16 @@ COLOUR = {
     "ground:sand": (0.76, 0.67, 0.47, 1.0),
     "structure:barriers": (0.72, 0.72, 0.70, 1.0),
     "scenery:objects": (0.55, 0.55, 0.52, 1.0),
+    "structure:objects": (0.55, 0.55, 0.52, 1.0),
+    "structure:trees": (0.16, 0.30, 0.12, 1.0),
+    "ground:surface": (0.34, 0.40, 0.28, 1.0),
     "line:racing": (0.10, 0.75, 0.95, 1.0),
     "line:pit": (0.95, 0.75, 0.15, 1.0),
     "marker:start-finish": (1.0, 1.0, 1.0, 1.0),
     "marker:sector": (0.95, 0.85, 0.20, 1.0),
 }
+#: The course file's version: 2 draws every visible mesh with its texture, the physics meshes as `nav:` parts.
+FORMAT_VERSION = 2
 PHYSICAL = re.compile(r"^(\d+)([A-Z][A-Z_]*)")
 
 
@@ -202,47 +208,118 @@ class Course:
     parts: list[glb.Part]
     info: dict
     skipped: list[str]
+    images: list[tuple[bytes, str]] = field(default_factory=list)
 
 
-def build(layout: Layout, *, scenery: bool = False, budget: int = 4_000_000, log=print) -> Course:
+#: Shaders drawn as ground when a visible mesh is not a physical surface (the
+#: painted asphalt, grass and sand the game layers over its physics meshes).
+GROUND_SHADERS = re.compile(r"^ksMultilayer|^ksTerrain", re.I)
+TREE = re.compile(r"tree|bush|forest|foliage|hedge|alberi|pine", re.I)
+
+
+def scenery_part(mesh: kn5.Mesh, material: kn5.Material | None) -> str:
+    """What a visible mesh that is no physical surface is drawn as."""
+    shader = material.shader if material else ""
+    words = f"{mesh.name} {material.name if material else ''} {' '.join(material.textures.values()) if material else ''}"
+    if shader == "ksTree" or TREE.search(words) and shader in ("ksPerPixelAT", "ksTree"):
+        return "structure:trees"
+    if GROUND_SHADERS.search(shader):
+        return "ground:surface"
+    return "structure:objects"
+
+
+def build(layout: Layout, *, scenery: bool = True, budget: int = 4_000_000, textures: bool = True, log=print) -> Course:
+    """
+    A layout as a course. With `scenery` (the default) every mesh the game draws
+    is drawn, with its base-colour texture: the painted road, grass, buildings,
+    stands, trees, fences, crowds. The physics meshes, which the game does not
+    draw, are kept as `nav:<surface>` parts (picked, not drawn). Without
+    `scenery`, only the physical surfaces are written, drawn.
+    """
     keys = surface_keys(layout)
-    groups: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
+    skins = layout.root / "skins" / "default"
+    shelf = T.Shelf(skins if skins.is_dir() else None)
+    #: (part, model file, material) -> pieces (positions, normals, uvs, triangles)
+    groups: dict[tuple[str, int, int], list] = {}
+    looks: dict[tuple[int, int], T.Look] = {}
+    names: dict[tuple[int, int], str] = {}
     dummies: dict[str, tuple[float, float, float]] = {}
     skipped: list[str] = []
     triangles = 0
-    for path, offset in layout.models():
+    left_out = {"grass": 0, "far": 0, "budget": 0, "clear": 0}
+    for number, (path, offset) in enumerate(layout.models()):
         try:
-            model = kn5.read(path)
+            model = kn5.read(path, keep=textures)
         except kn5.Unreadable as e:
             skipped.append(f"{path.name}: {e}")
             log(f"  skipped {path.name}: not a plain model file ({e})")
             continue
         shift = np.asarray(offset, dtype=np.float64)
+        if textures and scenery:
+            shelf.find_grass(model)
         for d in model.dummies:
             if d.name.startswith("AC_"):
                 dummies[d.name] = tuple(float(v) for v in np.asarray(d.position) + shift)  # type: ignore[assignment]
         for mesh in model.meshes:
-            part = category(mesh.name, keys)
-            if part is None:
-                if not scenery or not mesh.visible:
+            material = model.materials[mesh.material] if 0 <= mesh.material < len(model.materials) else None
+            physical = category(mesh.name, keys)
+            drawn = mesh.visible and mesh.renderable
+            if not scenery:
+                if physical is None:
                     continue
-                part = "scenery:objects"
-            if triangles + len(mesh.indices) > budget and part == "scenery:objects":
+                part = physical
+            elif physical is not None:
+                part = physical if drawn else f"nav:{physical.split(':', 1)[1]}"
+            else:
+                if not drawn:
+                    continue
+                if material is not None and material.shader == "ksGrass":
+                    left_out["grass"] += len(mesh.indices)
+                    continue
+                if mesh.lod_in > 0:
+                    left_out["far"] += len(mesh.indices)
+                    continue
+                part = scenery_part(mesh, material)
+                if triangles + len(mesh.indices) > budget:
+                    left_out["budget"] += len(mesh.indices)
+                    continue
+            look_key = (number, mesh.material)
+            if material is not None:
+                names[look_key] = material.name
+            if look_key not in looks:
+                fallback = COLOUR.get(part, COLOUR["scenery:objects"])
+                looks[look_key] = shelf.look(material, model, fallback) if (textures and material is not None and not part.startswith("nav:"))                     else T.Look(None, "OPAQUE", 0.5, fallback)
+            if looks[look_key].skip and not part.startswith("nav:") and physical is None:
+                left_out["clear"] += len(mesh.indices)
                 continue
             triangles += len(mesh.indices)
-            groups.setdefault(part, []).append((mesh.world_positions() + shift, mesh.indices))
+            groups.setdefault((part, number, mesh.material), []).append(
+                (mesh.world_positions() + shift, mesh.world_normals(), mesh.uvs, mesh.indices))
+        shelf.forget()
+        del model
     parts = []
-    for name, pieces in sorted(groups.items()):
-        pos, tri, base = [], [], 0
-        for p, t in pieces:
+    for (name, number, mat), pieces in sorted(groups.items(), key=lambda kv: kv[0]):
+        look = looks[(number, mat)]
+        if name.startswith("nav:") or look.image is None:
+            look = T.Look(None, "OPAQUE", 0.5, look.colour if look.image is None and not name.startswith("nav:") else COLOUR.get(name, look.colour))
+        pos, nor, uvs, tri, base = [], [], [], [], 0
+        for p, n, uv, t in pieces:
             pos.append(p)
+            nor.append(n if n is not None else np.full((len(p), 3), np.nan, dtype=np.float32))
+            uvs.append(uv if uv is not None else np.zeros((len(p), 2), dtype=np.float32))
             tri.append(t + base)
             base += len(p)
-        parts.append(glb.Part(name, np.concatenate(pos), np.concatenate(tri), COLOUR.get(name, (0.6, 0.6, 0.6, 1.0))))
+        parts.append(glb.Part(name, np.concatenate(pos), np.concatenate(tri), look.colour, uvs=np.concatenate(uvs),
+                              image=look.image, alpha=look.alpha, cutoff=look.cutoff, normals=np.concatenate(nor),
+                              material=names.get((number, mat), "")))
+    if any(left_out.values()):
+        log("  left out: " + ", ".join(f"{v:,} triangles {k}" for k, v in left_out.items() if v))
+    if shelf.failed:
+        log(f"  {len(shelf.failed)} textures could not be read; drawn in flat colour: {', '.join(shelf.failed[:5])}")
 
     info: dict = {
         "format": "heat3d-ac-track",
-        "version": 1,
+        "version": FORMAT_VERSION,
         "game": "assetto-corsa",
         "track": layout.track,
         "layout": layout.layout,
@@ -305,25 +382,31 @@ def build(layout: Layout, *, scenery: bool = False, budget: int = 4_000_000, log
         verts, tris = glb.ribbon(mid, 1.0, lift=0.08)
         name = "marker:start-finish" if g["index"] == 0 else f"marker:sector {g['index']}"
         parts.append(glb.Part(name, verts, tris, COLOUR["marker:start-finish" if g["index"] == 0 else "marker:sector"]))
-    info["parts"] = {p.name: int(len(p.triangles)) for p in parts}
+    info["parts"] = {}
+    for p in parts:
+        info["parts"][p.name] = info["parts"].get(p.name, 0) + int(len(p.triangles))
+    if shelf.images:
+        info["textures"] = len(shelf.images)
     if skipped:
         info["skipped"] = skipped
-    return Course(parts, info, skipped)
+    return Course(parts, info, skipped, shelf.images)
 
 
 def _r(a: np.ndarray, digits: int = 3) -> list[float]:
     return [round(float(v), digits) for v in a]
 
 
-def write(layout: Layout, out_dir: Path, *, scenery: bool = False, budget: int = 4_000_000, log=print) -> list[Path]:
+def write(layout: Layout, out_dir: Path, *, scenery: bool = True, budget: int = 4_000_000, textures: bool = True, log=print) -> list[Path]:
     """The course of one layout: `<id>.glb` and `<id>.course.json`. Nothing is written when no model could be read."""
-    course = build(layout, scenery=scenery, budget=budget, log=log)
+    course = build(layout, scenery=scenery, budget=budget, textures=textures, log=log)
     if not any(p.name.startswith(("ground:", "structure:", "scenery:")) for p in course.parts):
         raise kn5.Unreadable("; ".join(course.skipped) or "no model with a physical surface")
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = layout.id.replace("@", "__")
     model = out_dir / f"{stem}.glb"
-    size = glb.write(model, course.parts, extras={"game": "assetto-corsa", "track": layout.track, "layout": layout.layout, "name": layout.title})
+    size = glb.write(model, course.parts, images=course.images,
+                     extras={"game": "assetto-corsa", "track": layout.track, "layout": layout.layout, "name": layout.title,
+                             "course_format": FORMAT_VERSION})
     info = out_dir / f"{stem}.course.json"
     info.write_text(json.dumps(course.info, separators=(",", ":")), encoding="utf-8")
     log(f"wrote {model.name} ({size} bytes) and {info.name}")

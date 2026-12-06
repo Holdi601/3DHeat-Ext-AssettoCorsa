@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Courses look as the game draws them (course format 2): every visible mesh with its base-colour texture,
+  not only the physical surfaces in flat colours. Textures from the track model (DDS, PNG, JPEG; a newer copy
+  in `skins/default` wins), at most 512 pixels across, JPEG; PNG with `alphaMode` MASK where the game cuts the
+  surface out (alpha-tested shaders: trees, fences, flags, see-through decals), BLEND for glass. Layered ground
+  (`ksMultilayer`: diffuse x detail layers by mask) and detail maps (`ksPerPixelMultiMap`) are baked into one
+  image; ground the game leaves black under its 3D grass takes the grass colour.
+- The physics meshes the game does not draw are `nav:<surface>` parts (picked, not drawn), so they no longer
+  cover the painted road. 3D grass blades (`ksGrass`) and far-away stand-ins (`lod in` > 0) are left out.
+- `course`: scenery is the default (`--no-scenery` for the old output), `--no-textures` for flat colours.
+  The app treats courses made before 0.5.0 as outdated. Needs Pillow.
+
 ## 0.4.2
 
 - Assetto Corsa only: ACC and AC EVO have tools of their own now

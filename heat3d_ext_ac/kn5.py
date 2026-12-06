@@ -13,7 +13,8 @@ Only plain files are read. A file that is not laid out this way - one protected
 by its author, or anything else - is reported as unreadable and skipped; this
 reader never tries to undo a protection. Embedded textures are skipped over
 unread; where each one lies in the file is kept (`texture_spans`), so a caller
-can look at one (`cars.py` takes a material's average colour from it).
+can look at one (`cars.py` takes a material's average colour from it,
+`textures.py` a track's images).
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ class Material:
     values: dict[str, float] = field(default_factory=dict)
     #: The alpha blend mode: 0 opaque, 1 blended (glass and the like), 2 alpha to coverage.
     blend: int = 0
+    #: Whether the game cuts the surface out where its texture's alpha is low (fences, leaves).
+    alpha_tested: bool = False
 
 
 @dataclass
@@ -59,6 +62,10 @@ class Mesh:
     renderable: bool = True
     skinned: bool = False
     lod_out: float = 0.0
+    #: (n, 2) texture coordinates (v down, as glTF), or None.
+    uvs: np.ndarray | None = None
+    #: The distance from which the game draws this mesh (0: from close up).
+    lod_in: float = 0.0
 
     def world_positions(self) -> np.ndarray:
         p = np.c_[self.positions.astype(np.float64), np.ones(len(self.positions))]
@@ -191,7 +198,7 @@ def parse(data, *, meshes: bool = True) -> Model:
     for _ in range(r.count(100_000, "materials")):
         m = Material(r.string(), r.string())
         m.blend = r.u8()
-        r.u8()  # alpha tested
+        m.alpha_tested = bool(r.u8())
         r.i32()  # depth mode
         for _ in range(r.count(10_000, "material values")):
             name = r.string()
@@ -235,7 +242,7 @@ def parse(data, *, meshes: bool = True) -> Model:
             idx = r.take(m * 2)
             material = r.i32()
             r.i32()  # layer
-            r.f32()  # lod in
+            lod_in = r.f32()
             lod_out = r.f32()
             renderable = True
             if kind == 2:
@@ -245,10 +252,11 @@ def parse(data, *, meshes: bool = True) -> Model:
                 table = np.frombuffer(bytes(raw), dtype="<f4").reshape(n, stride // 4)
                 verts = table[:, :3].copy()
                 normals = table[:, 3:6].copy()
+                uvs = table[:, 6:8].copy()
                 tri = np.frombuffer(bytes(idx), dtype="<u2")[: m - m % 3].astype(np.uint32).reshape(-1, 3)
                 if tri.size and int(tri.max()) >= n:
                     raise Unreadable(f"mesh {name}: an index past its vertices")
-                out_meshes.append(Mesh(name, path, parent, verts, tri, material, normals, visible, renderable, kind == 3, lod_out))
+                out_meshes.append(Mesh(name, path, parent, verts, tri, material, normals, visible, renderable, kind == 3, lod_out, uvs, lod_in))
         else:
             raise Unreadable(f"node kind {kind} at {r.o}")
         if children:
@@ -264,9 +272,10 @@ def parse(data, *, meshes: bool = True) -> Model:
 def write(path: str | Path, nodes: list, *, materials: list | None = None, version: int = 5, textures: dict[str, bytes] | None = None) -> None:
     """
     A plain KN5 from a simple tree, for tests: `nodes` are ("dummy", name,
-    matrix16, children) or ("mesh", name, positions, triangles, material).
-    A material is a name, or (name, shader, diffuse texture or "", blend mode);
-    `textures` are embedded by name.
+    matrix16, children) or ("mesh", name, positions, triangles, material[,
+    options]) with options {"uvs": [(u, v)...], "renderable": bool, "visible": bool}.
+    A material is a name, or (name, shader, diffuse texture or "", blend mode[,
+    alpha tested[, {slot: texture} | {value name: float}]]); `textures` are embedded by name.
     """
 
     def s(text: str) -> bytes:
@@ -281,12 +290,19 @@ def write(path: str | Path, nodes: list, *, materials: list | None = None, versi
         out += struct.pack("<i", 1) + s(name) + struct.pack("<i", len(raw)) + raw
     mats = [m if isinstance(m, tuple) else (m, "ksPerPixel", "", 0) for m in (materials or ["default"])]
     out += struct.pack("<i", len(mats))
-    for name, shader, texture, blend in mats:
-        out += s(name) + s(shader) + bytes([blend, 0]) + struct.pack("<i", 0)
-        out += struct.pack("<i", 1) + s("ksDiffuse") + struct.pack("<f", 0.4) + bytes(36)
-        out += struct.pack("<i", 1 if texture else 0)
-        if texture:
-            out += s("txDiffuse") + struct.pack("<i", 0) + s(texture)
+    for name, shader, texture, blend, *more in mats:
+        tested = bool(more[0]) if more else False
+        extra = more[1] if len(more) > 1 else {}
+        values = {"ksDiffuse": 0.4, **{k: v for k, v in extra.items() if not isinstance(v, str)}}
+        slots = {"txDiffuse": texture} if texture else {}
+        slots.update({k: v for k, v in extra.items() if isinstance(v, str)})
+        out += s(name) + s(shader) + bytes([blend, int(tested)]) + struct.pack("<i", 0)
+        out += struct.pack("<i", len(values))
+        for key, value in values.items():
+            out += s(key) + struct.pack("<f", value) + bytes(36)
+        out += struct.pack("<i", len(slots))
+        for k, (slot, tex) in enumerate(slots.items()):
+            out += s(slot) + struct.pack("<i", k) + s(tex)
 
     def node(n) -> bytes:
         if n[0] == "dummy":
@@ -294,14 +310,16 @@ def write(path: str | Path, nodes: list, *, materials: list | None = None, versi
             b = struct.pack("<i", 1) + s(name) + struct.pack("<i", len(children)) + bytes([1])
             b += struct.pack("<16f", *matrix)
             return b + b"".join(node(c) for c in children)
-        _, name, positions, triangles, material = n
-        b = struct.pack("<i", 2) + s(name) + struct.pack("<i", 0) + bytes([1]) + bytes([1, 1, 0])
+        _, name, positions, triangles, material, *more = n
+        opt = more[0] if more else {}
+        uvs = opt.get("uvs") or [(0.0, 0.0)] * len(positions)
+        b = struct.pack("<i", 2) + s(name) + struct.pack("<i", 0) + bytes([1]) + bytes([1, int(opt.get("visible", True)), 0])
         b += struct.pack("<i", len(positions))
-        for p in positions:
-            b += struct.pack("<3f3f2f3f", *p, 0, 1, 0, 0, 0, 1, 0, 0)
+        for p, uv in zip(positions, uvs):
+            b += struct.pack("<3f3f2f3f", *p, 0, 1, 0, *uv, 1, 0, 0)
         flat = [i for t in triangles for i in t]
         b += struct.pack("<i", len(flat)) + struct.pack(f"<{len(flat)}H", *flat)
-        b += struct.pack("<iiff", material, 0, 0.0, 1e6) + struct.pack("<4f", 0, 0, 0, 1) + bytes([1])
+        b += struct.pack("<iiff", material, 0, 0.0, 1e6) + struct.pack("<4f", 0, 0, 0, 1) + bytes([int(opt.get("renderable", True))])
         return b
 
     out += node(("dummy", "root", list(IDENTITY.flatten()), nodes))

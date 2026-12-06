@@ -1,6 +1,7 @@
 {
   "spec": "heat3d_ext_ac.standalone_spec",
   "collect_submodules": ["numpy"],
+  "hidden_imports": ["PIL.DdsImagePlugin", "PIL.PngImagePlugin", "PIL.JpegImagePlugin"],
   "platforms": {
     "windows-x64": {"build": true, "tested": false, "note": "tracks, cars, catalogue and replays from an Assetto Corsa install; CI builds and smoke-runs, not yet checked on a real install"},
     "linux-x64": {"build": true, "tested": false, "note": "Steam/Proton installs found; CI builds and smoke-runs"}

@@ -16,7 +16,8 @@ from .app.spec import Check, GameSpec, Input, MapSource, Replays, Spec, Task, ga
 
 TOOL = "heat3d-ac"
 #: Courses made by an older version than this are `outdated` (bump when the output changes).
-OUTPUT_VERSION = "0.1.0"
+#: 0.5.0: every visible mesh with its base-colour texture (course format 2).
+OUTPUT_VERSION = "0.5.0"
 
 
 def _find(given: str | None) -> Path | None:

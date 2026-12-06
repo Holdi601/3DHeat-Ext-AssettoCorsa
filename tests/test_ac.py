@@ -66,13 +66,13 @@ def test_a_layout_as_a_course(install, tmp_path):
     assert glb_path.name == "test_ring__short.glb" and glb_path.read_bytes()[:4] == b"glTF"
     info = json.loads(info_path.read_text(encoding="utf-8"))
     assert info["layout"] == "short" and info["parts"]["ground:road"] > 0 and info["parts"]["ground:kerbs"] > 0
-    assert info["parts"]["structure:barriers"] > 0 and "scenery:objects" not in info["parts"]
+    assert info["parts"]["structure:barriers"] > 0 and info["parts"]["structure:objects"] > 0
     assert info["timing"][0]["index"] == 0 and info["timing"][1]["left"] == [100.0, 0.0, 92.0]
     assert info["grid"][0] == [-5.0, 0.0, 0.0] and len(info["pits"]) == 1
     assert len(info["racingLine"]["x"]) == 400 and "pitLane" in info and info["length"] == 628.0
-    # The scenery only when asked for.
-    info2 = track.build(lay, scenery=True, log=lambda *_: None).info
-    assert info2["parts"]["scenery:objects"] > 0
+    # Only the physical surfaces when asked for.
+    info2 = track.build(lay, scenery=False, log=lambda *_: None).info
+    assert "structure:objects" not in info2["parts"] and info2["parts"]["ground:road"] > 0
 
 
 def test_cli_course_from_a_session_file_picks_the_driven_layout(install, tmp_path, capsys):

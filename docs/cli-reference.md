@@ -56,8 +56,8 @@ options:
 ## course
 
 ```text
-usage: heat3d-ac course [-h] [-o OUT] [--install INSTALL] [--scenery]
-                        [--detail-budget DETAIL_BUDGET]
+usage: heat3d-ac course [-h] [-o OUT] [--install INSTALL] [--no-scenery]
+                        [--no-textures] [--detail-budget DETAIL_BUDGET]
                         target
 
 positional arguments:
@@ -69,8 +69,9 @@ options:
   -o, --out OUT         the folder to write into (default:
                         $HEAT3D_LEVELS/assetto-corsa/courses, else here)
   --install INSTALL     the game's folder, when it is in no Steam library
-  --scenery             also the track's other visible models (buildings,
-                        stands, trees)
+  --no-scenery          only the physical surfaces (road, kerbs, grass,
+                        walls), not everything else the game draws
+  --no-textures         flat colours, no textures (a smaller file)
   --detail-budget DETAIL_BUDGET
                         a ceiling on the scenery's triangles (default
                         4,000,000)

@@ -142,7 +142,7 @@ def cmd_course(a) -> int:
     if out.suffix.lower() == ".glb":
         out = out.parent
     try:
-        write(lay, out, scenery=a.scenery, budget=a.detail_budget)
+        write(lay, out, scenery=not a.no_scenery, budget=a.detail_budget, textures=not a.no_textures)
     except kn5.Unreadable as e:
         print(f"{lay.id}: {e}", file=sys.stderr)
         return 1
@@ -256,7 +256,10 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("target", help="a lap or session file (its track and layout), or a track id, with @layout for one layout")
     q.add_argument("-o", "--out", default=None, help="the folder to write into (default: $HEAT3D_LEVELS/assetto-corsa/courses, else here)")
     install_arg(q)
-    q.add_argument("--scenery", action="store_true", help="also the track's other visible models (buildings, stands, trees)")
+    q.add_argument("--no-scenery", action="store_true",
+                   help="only the physical surfaces (road, kerbs, grass, walls), not everything else the game draws")
+    q.add_argument("--scenery", action="store_true", help=argparse.SUPPRESS)  # the default since 0.5.0
+    q.add_argument("--no-textures", action="store_true", help="flat colours, no textures (a smaller file)")
     q.add_argument("--detail-budget", type=int, default=4_000_000, help="a ceiling on the scenery's triangles (default 4,000,000)")
     q.set_defaults(run=cmd_course)
 
