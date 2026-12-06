@@ -106,13 +106,10 @@
   ],
   "detect": {
     "steam": [
-      "assettocorsa",
-      "Assetto Corsa Competizione",
-      "Assetto Corsa EVO"
+      "assettocorsa"
     ],
     "processes": [
-      "acs.exe",
-      "AC2-Win64-Shipping.exe"
+      "acs.exe"
     ]
   }
 }

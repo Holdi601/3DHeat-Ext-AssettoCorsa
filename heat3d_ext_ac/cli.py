@@ -8,7 +8,6 @@ heat3d-ac: Assetto Corsa tracks, cars and replays from your own install, for 3DH
     heat3d-ac catalogue [--json] [-o file]           the cars' cards and the tracks' lengths and layouts
     heat3d-ac replays                                the replays in your Documents folder
     heat3d-ac convert <replay|folder> [-o out]       replays into heat3d-session files
-    heat3d-ac paks [--game acc|acevo]                ACC / AC EVO: what their archives allow
 
 Exit status: 0 done; 1 reading or writing failed; 2 nothing found (no install,
 no such track or replay; the message says which).
@@ -46,10 +45,10 @@ def cmd_games(a) -> int:
     from .install import NAMES, find, replay_folders
 
     rows = []
-    for game in ("ac", "acc", "acevo"):
-        p = find(game, a.install if game == "ac" else None)
-        rows.append({"game": game, "name": NAMES[game], "install": str(p) if p else None})
-    replays = [str(p) for p in replay_folders("ac")] + [str(p) for p in replay_folders("acc")]
+    # ACC and AC EVO have tools of their own (3DHeat-Ext-ACC, 3DHeat-Ext-ACEvo).
+    p = find("ac", a.install)
+    rows.append({"game": "ac", "name": NAMES["ac"], "install": str(p) if p else None})
+    replays = [str(p) for p in replay_folders("ac")]
     if a.json:
         print(json.dumps({"games": rows, "replayFolders": replays}, indent=1))
         return 0
@@ -235,19 +234,6 @@ def cmd_convert(a) -> int:
     return 1 if failed else 0
 
 
-def cmd_paks(a) -> int:
-    from .install import NAMES, find
-    from .others import inspect
-
-    install = find(a.game, a.install)
-    if install is None:
-        print(f"{NAMES[a.game]} is not installed in any Steam library; name its folder with --install", file=sys.stderr)
-        return 2
-    doc = inspect(a.game, install)
-    print(json.dumps(doc, indent=1) if a.json else doc["summary"])
-    return 0
-
-
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=TOOL, description="Assetto Corsa tracks, cars and replays from your own install, for 3DHeat.")
     p.add_argument("--version", action="version", version=f"{TOOL} {__version__}")
@@ -256,7 +242,7 @@ def parser() -> argparse.ArgumentParser:
     def install_arg(q):
         q.add_argument("--install", default=None, help="the game's folder, when it is in no Steam library")
 
-    q = sub.add_parser("games", help="which of the three games are installed")
+    q = sub.add_parser("games", help="whether Assetto Corsa is installed, and its replay folder")
     install_arg(q)
     q.add_argument("--json", action="store_true")
     q.set_defaults(run=cmd_games)
@@ -296,11 +282,6 @@ def parser() -> argparse.ArgumentParser:
     install_arg(q)
     q.set_defaults(run=cmd_convert)
 
-    q = sub.add_parser("paks", help="ACC / AC EVO: what their archives allow")
-    q.add_argument("--game", choices=["acc", "acevo"], default="acc")
-    q.add_argument("--json", action="store_true")
-    install_arg(q)
-    q.set_defaults(run=cmd_paks)
     return p
 
 

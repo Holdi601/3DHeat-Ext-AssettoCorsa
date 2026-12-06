@@ -81,14 +81,13 @@ start line and the cars are named as the game names them).
 
 | Command | Does |
 |---|---|
-| `games [--json]` | which of Assetto Corsa, ACC and AC EVO are installed, and the replay folders |
+| `games [--json]` | whether Assetto Corsa is installed, and its replay folder |
 | `tracks [--json]` | every track and layout, the game's and mods', with name, length and origin |
 | `course <lap or session file \| track[@layout]>` | one layout as a course: `<track>__<layout>.glb` and `.course.json`; from a lap file the layout is the one it names, or the one whose racing line the lap follows |
 | `cars [-o file.h3dcars] [--only ID...]` | every car's shape in one car file |
 | `catalogue [--json] [-o file]` | the cars' cards and the tracks' layouts |
 | `replays [folder]` | the replays found |
 | `convert <replay or folder> [-o out]` | replays into `heat3d-session` files, one per replay |
-| `paks [--game acc\|acevo] [--json]` | ACC and AC EVO: what their archives allow (see below) |
 
 `course` options: `-o FOLDER` (default `$HEAT3D_LEVELS/assetto-corsa/courses`,
 else here), `--scenery` (also buildings, stands and trees), `--detail-budget N`
@@ -135,11 +134,9 @@ as the replay gives it.
 
 ## ACC and AC EVO
 
-Their telemetry is recorded by GameCapture (`--game acc`, `--game acevo`). Their
-tracks and cars are not exported yet: `paks` reports, for ACC, whether each
-Unreal archive's index is encrypted (read from the archive's closing record and
-nothing else; an encrypted archive is left closed), and for AC EVO which kinds
-of files the install has.
+They have tools of their own: [3DHeat ACC](https://github.com/Holdi601/3DHeat-Ext-ACC) and
+[3DHeat AC EVO](https://github.com/Holdi601/3DHeat-Ext-ACEvo) (tracks, cars and catalogue); their
+telemetry is recorded by GameCapture (`--game acc`, `--game acevo`).
 
 ## Terms
 

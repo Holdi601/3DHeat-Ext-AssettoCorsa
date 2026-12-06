@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Assetto Corsa only: ACC and AC EVO have tools of their own now
+  ([3DHeat ACC](https://github.com/Holdi601/3DHeat-Ext-ACC), [3DHeat AC EVO](https://github.com/Holdi601/3DHeat-Ext-ACEvo)).
+  `games` lists Assetto Corsa and its replays only, the `paks` command is gone (`heat3d-acc paks` has it), and
+  `plugin.json` no longer claims ACC's and AC EVO's installs and programs. The functions the ACC tool reads this
+  tool for (`install.find`, `others.pak_info`) stay.
+
 ## 0.4.1
 
 - First run on a real install (180 cars, 21 tracks, 45 layouts): everything exports.

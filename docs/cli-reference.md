@@ -9,13 +9,14 @@ Every command and option as `heat3d-ac` prints them (`heat3d-ac <command> --help
 
 ```text
 usage: heat3d-ac [-h] [--version]
-                 {games,tracks,course,cars,catalogue,replays,convert,paks} ...
+                 {games,tracks,course,cars,catalogue,replays,convert} ...
 
 Assetto Corsa tracks, cars and replays from your own install, for 3DHeat.
 
 positional arguments:
-  {games,tracks,course,cars,catalogue,replays,convert,paks}
-    games               which of the three games are installed
+  {games,tracks,course,cars,catalogue,replays,convert}
+    games               whether Assetto Corsa is installed, and its replay
+                        folder
     tracks              every track and layout in the install, the game's and
                         mods'
     course              a track layout as a 3DHeat course
@@ -24,7 +25,6 @@ positional arguments:
     catalogue           the cars' cards and the tracks' layouts
     replays             the Assetto Corsa replays in your Documents folder
     convert             replays into heat3d-session files (one per replay)
-    paks                ACC / AC EVO: what their archives allow
 
 options:
   -h, --help            show this help message and exit
@@ -131,15 +131,3 @@ The standalone program takes the same as the 3DHeat Library runs every replay re
 `heat3d-assettocorsa convert <replay>... -o <out> [--progress-json]` (each replay in turn, one JSON
 line per step with `--progress-json`) and `heat3d-assettocorsa info <replay> --json` (what the file
 says without converting it).
-
-## paks
-
-```text
-usage: heat3d-ac paks [-h] [--game {acc,acevo}] [--json] [--install INSTALL]
-
-options:
-  -h, --help          show this help message and exit
-  --game {acc,acevo}
-  --json
-  --install INSTALL   the game's folder, when it is in no Steam library
-```
