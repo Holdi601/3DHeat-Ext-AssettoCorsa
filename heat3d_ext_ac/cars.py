@@ -43,6 +43,8 @@ class Car:
     id: str
     folder: Path
     ui: dict = field(default_factory=dict)
+    #: The install's own sound list names the car: it came with the game (or a DLC), not from a mod.
+    listed: bool = False
 
     @property
     def name(self) -> str:
@@ -102,7 +104,7 @@ class Car:
             "acceleration": specs.get("acceleration") or None,
             "powerToWeight": specs.get("pwratio") or None,
             "tags": tags,
-            "origin": "game" if self.id.startswith("ks_") or "kunos" in str(self.ui.get("author", "")).lower() else "mod",
+            "origin": "game" if self.listed or self.id.startswith("ks_") or "kunos" in str(self.ui.get("author", "")).lower() else "mod",
         }
         return {k: v for k, v in out.items() if v not in (None, [], "")}
 
@@ -114,14 +116,25 @@ def _number(raw) -> float | None:
     return float(m.group(0).replace(",", ".")) if m else None
 
 
+def game_car_ids(install: Path) -> set[str]:
+    """The cars the game's own sound list (`content/sfx/GUIDs.txt`, `event:/cars/<id>/...`) names: the game's and
+    its DLCs' cars. A mod car brings its sounds in its own folder and is not in it."""
+    guids = install / "content" / "sfx" / "GUIDs.txt"
+    if not guids.is_file():
+        return set()
+    text = guids.read_text(encoding="utf-8", errors="replace")
+    return {m.group(1).lower() for m in re.finditer(r"event:/cars/([^/\s]+)/", text)}
+
+
 def all_cars(install: Path) -> list[Car]:
     root = install / "content" / "cars"
     if not root.is_dir():
         return []
+    listed = game_car_ids(install)
     out = []
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         ui = folder / "ui" / "ui_car.json"
-        out.append(Car(folder.name, folder, read_json(ui) if ui.is_file() else {}))
+        out.append(Car(folder.name, folder, read_json(ui) if ui.is_file() else {}, folder.name.lower() in listed))
     return out
 
 
@@ -515,7 +528,7 @@ def build_pack(install: Path, out: Path, *, only: list[str] | None = None, log=p
     for car in all_cars(install):
         if only and car.id not in only:
             continue
-        why = "no model file"
+        why = "no model file" if any(car.folder.iterdir()) else "not installed (its folder is empty)"
         levels: list[tuple[kn5.Model, float | None]] = []
         for f, distance in car.lod_files():
             if not kn5.is_plain(f):

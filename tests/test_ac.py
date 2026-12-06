@@ -207,3 +207,18 @@ def test_pak_closing_record(tmp_path):
     f.write_bytes(b"\x00" * 1000 + tail)
     info = pak_info(f)
     assert info["pak"] and info["encryptedIndex"] and info["version"] == 8 and info["keyed"]
+
+
+def test_car_origin_from_the_games_sound_list(tmp_path):
+    from heat3d_ext_ac import cars
+
+    install = make_install(tmp_path)
+    sfx = install / "content" / "sfx"
+    sfx.mkdir(parents=True, exist_ok=True)
+    (sfx / "GUIDs.txt").write_text("{00000000-0000-0000-0000-000000000001} event:/cars/testa_roadster/engine_ext\n", encoding="utf-8")
+    (install / "content" / "cars" / "dlc_not_owned").mkdir()
+    by_id = {c.id: c for c in cars.all_cars(install)}
+    assert by_id["testa_roadster"].card()["origin"] == "game"
+    assert by_id["other_coupe"].card()["origin"] == "mod"
+    result = cars.build_pack(install, tmp_path / "out.h3dcars", log=lambda *_: None)
+    assert result["skipped"]["dlc_not_owned"] == "not installed (its folder is empty)"

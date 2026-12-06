@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- First run on a real install (180 cars, 21 tracks, 45 layouts): everything exports.
+- The catalogue calls a car the game's when the game's own sound list (`content/sfx/GUIDs.txt`) names it: the
+  older Kunos cars without `ks_` in their folder name (the Abarth 500, for one) were called mods.
+- A car whose folder is empty (a DLC not installed) is skipped as "not installed", not as "no model file".
+
 ## 0.4.0
 
 - The car file carries each car as the game draws it (car file version 2): every level of detail `lods.ini`
