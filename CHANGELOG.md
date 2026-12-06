@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- The car file carries each car as the game draws it (car file version 2): every level of detail `lods.ini`
+  names, the finest whole and unreduced (it was the coarsest, cut down to 30,000 faces), each with the distance
+  the game switches at; the body and the four wheels apart, so the viewer turns and rolls them; normals; each
+  face's material, with its kind and the colour of its diffuse texture; tail lamps from their material. A part
+  over 65,000 vertices is cut into pieces. Each car's data is its own gzip member, read by the viewer when a lap
+  is drawn as that car. Needs a 3DHeat from this release on.
+
 ## 0.3.0
 
 - `plugin.json`: the manifest 3DHeat's Games page reads to know what this tool does, which games it is

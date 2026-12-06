@@ -90,18 +90,58 @@ def test_the_car_file_has_each_car_in_its_own_shape(install, tmp_path):
     out = tmp_path / "ac.h3dcars"
     res = cars.build_pack(install, out, log=lambda *_: None)
     assert res["cars"] == 1 and "other_coupe" in res["skipped"]
-    raw = gzip.decompress(out.read_bytes())
-    assert raw[:8] == b"H3DCARS1"
-    n = struct.unpack_from("<I", raw, 8)[0]
-    header = json.loads(raw[12 : 12 + n])
+    assert out.read_bytes()[:8] == b"H3DCARS2"
+    header, blobs = cars.read_pack(out)
     (car,) = header["cars"]
-    assert header["game"] == "assetto-corsa" and car["key"] == "testa_roadster"
+    assert header["version"] == 2 and header["game"] == "assetto-corsa" and car["key"] == "testa_roadster"
     assert car["make"] == "Testa" and car["model"] == "Roadster 2015" and car["year"] == 2015
     # True size: 4.1 m long, the roof at 1.25 m over the road (the wheels' bottoms).
     assert car["length"] == pytest.approx(4.1, abs=0.01) and car["height"] == pytest.approx(1.25, abs=0.01)
     fl, fr, rl, rr = car["wheels"]
     # Front ahead of rear, left on the left (x negative) whichever way the model's world is.
     assert fl[2] > rl[2] and fl[0] < 0 < fr[0] and fl[3] == pytest.approx(0.33, abs=0.01)
+    # Both levels, finest first and whole (11 x 11 squares), the coarse one as the game has it, with its distance.
+    fine, coarse = car["lods"]
+    assert fine["distance"] == 15 and coarse["distance"] == 1000
+    body = lambda lod: next(p for p in lod["parts"] if p["role"] == "body")
+    assert sum(pc["faces"] for pc in body(fine)["pieces"]) == 11 * 11 * 2 + 8
+    assert sum(pc["faces"] for pc in body(coarse)["pieces"]) == 5 * 5 * 2 + 8
+    # Four wheels apart, about their hubs; the blurred rims are not drawn.
+    wheels = sorted((p for p in fine["parts"] if p["role"] == "wheel"), key=lambda p: p["wheel"])
+    assert [p["wheel"] for p in wheels] == [0, 1, 2, 3] and all(p["pieces"][0]["faces"] == 2 for p in wheels)
+    assert wheels[0]["pivot"] == pytest.approx(fl[:3], abs=1e-3)
+    # Materials: kinds from the names, the paint's colour from its texture, glass see-through.
+    kinds = {m["name"]: m for m in car["materials"]}
+    assert kinds["EXT_Carpaint"]["kind"] == "paint" and kinds["EXT_Carpaint"]["colour"] == [1.0, 0.0, 0.0]
+    assert kinds["GLASS"]["kind"] == "glass" and kinds["GLASS"]["alpha"] < 1 and kinds["Tyre"]["kind"] == "tyre"
+    # The buffers are where the header says, the faces within each piece and tiled by the groups.
+    raw = blobs[0]
+    assert len(raw) == car["rawBytes"]
+    for lod in car["lods"]:
+        for part in lod["parts"]:
+            for pc in part["pieces"]:
+                faces = np.frombuffer(raw, "<u2", pc["faces"] * 3, pc["faceAt"])
+                assert faces.max() < pc["vertices"] and sum(n for _, n in pc["groups"]) == pc["faces"]
+                normals = np.frombuffer(raw, "i1", pc["vertices"] * 3, pc["normalAt"]).reshape(-1, 3)
+                assert np.all(np.abs(np.linalg.norm(normals, axis=1) - 127) < 3)
+
+
+def test_a_part_over_the_16_bit_limit_is_cut_into_pieces():
+    rng = np.random.default_rng(1)
+    n = 150_000
+    pos = rng.normal(size=(n, 3))
+    tri = rng.integers(0, n, size=(120_000, 3))
+    mat = rng.integers(0, 3, size=len(tri))
+    pcs = cars.pieces(pos, None, tri, mat)
+    assert len(pcs) >= 3 and all(len(p.positions) <= cars.MAX_PIECE for p in pcs)
+    assert sum(len(p.faces) for p in pcs) == len(tri)
+    # Every triangle survives with its corners and its material.
+    back = np.concatenate([p.positions[p.faces].reshape(-1, 9) for p in pcs])
+    want = pos[tri].reshape(-1, 9)
+    assert {tuple(np.round(r, 6)) for r in back} == {tuple(np.round(r, 6)) for r in want}
+    for p in pcs:
+        mats = np.repeat([g[0] for g in p.groups], [g[1] for g in p.groups])
+        assert np.all(np.diff(mats) >= 0)
 
 
 def test_catalogue_cards(install, capsys):

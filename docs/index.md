@@ -118,10 +118,27 @@ it and the room either side of it, the pit lane, the timing lines
 point-to-point layouts, the start and finish gates.
 
 **The car file** (`.h3dcars`): per car its folder name (the id the telemetry
-and the replays name it by), make, model, year, length, height, and its four
-wheels; the shape from the car's least detailed model, simplified to at most
-30,000 faces. Cars whose model is not a plain file keep their card only and are
-listed as skipped. A car's physics file (`data.acd`) is not opened.
+and the replays name it by), make, model, year, length, height, its four
+wheels and tail lamps, and the car as the game draws it: every level of detail
+`lods.ini` names with the distance the game switches at, the finest (the car's
+main `.kn5`) whole and unreduced. Each level is the body and the four wheels
+apart (what hangs under the `WHEEL_LF`, `WHEEL_RF`, `WHEEL_LR`, `WHEEL_RR`
+nodes: tyre, rim, disc; the blurred rims for speed are left out, as is the
+cockpit's high-detail copy for the driver's view), with normals and each face's
+material: its kind (paint, glass, lamp, tail lamp, tyre, rim, chrome, trim,
+interior), from its name and shader, and the average colour of its diffuse
+texture where the model file embeds one. Cars whose model is not a plain file
+keep their card only and are listed as skipped. A car's physics file
+(`data.acd`) is not opened.
+
+The file is version 2 of the viewer's car file: `H3DCARS2`, a little-endian
+u32 header length, a JSON header (each car's levels, parts, pieces and
+materials, and where its data is), then each car's data as one gzip member:
+int16 millimetre positions, int8 normals and 16-bit faces, a part cut into
+pieces of at most 65,000 vertices
+([`cars.py`](https://github.com/Holdi601/3DHeat-Ext-AssettoCorsa/blob/main/heat3d_ext_ac/cars.py)).
+The viewer reads a car's data only when a lap is drawn as that car. A viewer
+from before version 2 cannot read it.
 
 **The session file** from a replay (`heat3d-session`): the replay's first car
 (the player's) as laps, every other car under `others` with its driver's name

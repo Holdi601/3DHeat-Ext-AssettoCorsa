@@ -12,7 +12,8 @@ SDK tools write and that community importers have described for years.
 Only plain files are read. A file that is not laid out this way - one protected
 by its author, or anything else - is reported as unreadable and skipped; this
 reader never tries to undo a protection. Embedded textures are skipped over
-unread (their bytes are only measured).
+unread; where each one lies in the file is kept (`texture_spans`), so a caller
+can look at one (`cars.py` takes a material's average colour from it).
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ class Material:
     textures: dict[str, str] = field(default_factory=dict)
     #: ksDiffuse and the like, by name.
     values: dict[str, float] = field(default_factory=dict)
+    #: The alpha blend mode: 0 opaque, 1 blended (glass and the like), 2 alpha to coverage.
+    blend: int = 0
 
 
 @dataclass
@@ -50,6 +53,8 @@ class Mesh:
     positions: np.ndarray  # (n, 3) float32, in the node's frame
     indices: np.ndarray  # (m, 3) uint32
     material: int
+    #: (n, 3) unit normals in the node's frame, or None.
+    normals: np.ndarray | None = None
     visible: bool = True
     renderable: bool = True
     skinned: bool = False
@@ -58,6 +63,12 @@ class Mesh:
     def world_positions(self) -> np.ndarray:
         p = np.c_[self.positions.astype(np.float64), np.ones(len(self.positions))]
         return (p @ self.world)[:, :3]
+
+    def world_normals(self) -> np.ndarray | None:
+        if self.normals is None:
+            return None
+        n = self.normals.astype(np.float64) @ self.world[:3, :3]
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
 @dataclass
@@ -78,6 +89,10 @@ class Model:
     materials: list[Material]
     meshes: list[Mesh]
     dummies: list[Dummy]
+    #: Texture name -> (offset, length) of its bytes in the file read.
+    texture_spans: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: The file's bytes, when the caller asked to keep them (`read(..., keep=True)`).
+    data: bytes | None = None
 
     def dummy(self, name: str) -> Dummy | None:
         for d in self.dummies:
@@ -126,10 +141,17 @@ class _Reader:
         return n
 
 
-def read(path: str | Path, *, meshes: bool = True) -> Model:
-    """A KN5 file; `meshes=False` keeps the nodes and dummies but not the geometry."""
+def read(path: str | Path, *, meshes: bool = True, keep: bool = False) -> Model:
+    """A KN5 file; `meshes=False` keeps the nodes and dummies but not the geometry, `keep` the file's bytes."""
     import mmap
 
+    if keep:
+        data = Path(path).read_bytes()
+        if not data:
+            raise Unreadable("an empty file")
+        model = parse(data, meshes=meshes)
+        model.data = data
+        return model
     with open(path, "rb") as f:
         if Path(path).stat().st_size == 0:
             raise Unreadable("an empty file")
@@ -157,16 +179,18 @@ def parse(data, *, meshes: bool = True) -> Model:
     if version > 5:
         r.i32()  # a field the newer files carry and nothing here needs
     textures = []
+    spans: dict[str, tuple[int, int]] = {}
     for _ in range(r.count(100_000, "textures")):
         r.i32()  # kind
         name = r.string()
         size = r.count(1 << 30, "texture bytes")
+        spans[name] = (r.o, size)
         r.skip(size)
         textures.append((name, size))
     materials = []
     for _ in range(r.count(100_000, "materials")):
         m = Material(r.string(), r.string())
-        r.u8()  # alpha blend mode
+        m.blend = r.u8()
         r.u8()  # alpha tested
         r.i32()  # depth mode
         for _ in range(r.count(10_000, "material values")):
@@ -218,27 +242,31 @@ def parse(data, *, meshes: bool = True) -> Model:
                 r.take(16)  # bounding sphere
                 renderable = bool(r.u8())
             if meshes and n and m >= 3:
-                verts = np.frombuffer(bytes(raw), dtype="<f4").reshape(n, stride // 4)[:, :3].copy()
+                table = np.frombuffer(bytes(raw), dtype="<f4").reshape(n, stride // 4)
+                verts = table[:, :3].copy()
+                normals = table[:, 3:6].copy()
                 tri = np.frombuffer(bytes(idx), dtype="<u2")[: m - m % 3].astype(np.uint32).reshape(-1, 3)
                 if tri.size and int(tri.max()) >= n:
                     raise Unreadable(f"mesh {name}: an index past its vertices")
-                out_meshes.append(Mesh(name, path, parent, verts, tri, material, visible, renderable, kind == 3, lod_out))
+                out_meshes.append(Mesh(name, path, parent, verts, tri, material, normals, visible, renderable, kind == 3, lod_out))
         else:
             raise Unreadable(f"node kind {kind} at {r.o}")
         if children:
             stack.append((world, path + (name,), children))
     if r.o != len(data):
         raise Unreadable(f"{len(data) - r.o} bytes after the last node")
-    return Model(version, textures, materials, out_meshes, dummies)
+    return Model(version, textures, materials, out_meshes, dummies, spans)
 
 
 # ---------------------------------------------------------------- for tests
 
 
-def write(path: str | Path, nodes: list, *, materials: list[str] | None = None, version: int = 5) -> None:
+def write(path: str | Path, nodes: list, *, materials: list | None = None, version: int = 5, textures: dict[str, bytes] | None = None) -> None:
     """
     A plain KN5 from a simple tree, for tests: `nodes` are ("dummy", name,
     matrix16, children) or ("mesh", name, positions, triangles, material).
+    A material is a name, or (name, shader, diffuse texture or "", blend mode);
+    `textures` are embedded by name.
     """
 
     def s(text: str) -> bytes:
@@ -248,13 +276,17 @@ def write(path: str | Path, nodes: list, *, materials: list[str] | None = None, 
     out = bytearray(MAGIC + struct.pack("<i", version))
     if version > 5:
         out += struct.pack("<i", 0)
-    out += struct.pack("<i", 0)  # textures
-    mats = materials or ["default"]
+    out += struct.pack("<i", len(textures or {}))
+    for name, raw in (textures or {}).items():
+        out += struct.pack("<i", 1) + s(name) + struct.pack("<i", len(raw)) + raw
+    mats = [m if isinstance(m, tuple) else (m, "ksPerPixel", "", 0) for m in (materials or ["default"])]
     out += struct.pack("<i", len(mats))
-    for name in mats:
-        out += s(name) + s("ksPerPixel") + bytes([0, 0]) + struct.pack("<i", 0)
+    for name, shader, texture, blend in mats:
+        out += s(name) + s(shader) + bytes([blend, 0]) + struct.pack("<i", 0)
         out += struct.pack("<i", 1) + s("ksDiffuse") + struct.pack("<f", 0.4) + bytes(36)
-        out += struct.pack("<i", 0)
+        out += struct.pack("<i", 1 if texture else 0)
+        if texture:
+            out += s("txDiffuse") + struct.pack("<i", 0) + s(texture)
 
     def node(n) -> bytes:
         if n[0] == "dummy":

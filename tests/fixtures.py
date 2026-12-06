@@ -69,22 +69,41 @@ def make_track(root: Path, track: str, layouts: list[str]) -> None:
         (ui / "ui_track.json").write_bytes(b"\xef\xbb\xbf" + text[:-1].encode() + b',\n}')
 
 
+def dds_dxt1(rgb565: int, blocks: int = 4) -> bytes:
+    """A tiny DXT1 DDS whose every block has both end colours `rgb565`."""
+    import struct
+
+    head = bytearray(128)
+    head[:4] = b"DDS "
+    struct.pack_into("<I", head, 4, 124)
+    struct.pack_into("<II", head, 12, 4, 4 * blocks)  # height, width
+    head[84:88] = b"DXT1"
+    return bytes(head) + struct.pack("<HHI", rgb565, rgb565, 0) * blocks
+
+
 def make_car(root: Path, car: str, *, plain=True) -> None:
     folder = root / "content" / "cars" / car
     (folder / "ui").mkdir(parents=True)
-    wheels = []
-    # The car faces +z, its left wheels at +x, as a mirrored world would have them.
-    for name, (x, z) in (("WHEEL_LF", (0.8, 1.3)), ("WHEEL_RF", (-0.8, 1.3)), ("WHEEL_LR", (0.8, -1.2)), ("WHEEL_RR", (-0.8, -1.2))):
-        tyre = grid(-0.1, 0.1, -0.33, 0.33, 0.0, 2)
-        tyre_pos = [(p[0], p[2], 0.0) for p in tyre[0]]  # a disc of 0.66 m standing up
-        wheels.append(("dummy", name, translate(x, 0.33, z), [("mesh", f"{name}_tyre", tyre_pos, tyre[1], 0)]))
-    body_pos, body_tri = grid(-0.9, 0.9, -2.0, 2.1, 0.6, 6)
-    roof = [(x, 1.25, z) for x, _, z in grid(-0.6, 0.6, -0.8, 0.6, 1.25, 3)[0]]
-    roof_tri = [(a + len(body_pos), b + len(body_pos), c + len(body_pos)) for a, b, c in grid(0, 1, 0, 1, 0, 3)[1]]
-    nodes = [("mesh", "body", body_pos + roof, body_tri + roof_tri, 0), *wheels]
+
+    def nodes(detail: int):
+        wheels = []
+        # The car faces +z, its left wheels at +x, as a mirrored world would have them.
+        for name, (x, z) in (("WHEEL_LF", (0.8, 1.3)), ("WHEEL_RF", (-0.8, 1.3)), ("WHEEL_LR", (0.8, -1.2)), ("WHEEL_RR", (-0.8, -1.2))):
+            tyre = grid(-0.1, 0.1, -0.33, 0.33, 0.0, 2)
+            tyre_pos = [(p[0], p[2], 0.0) for p in tyre[0]]  # a disc of 0.66 m standing up
+            blur = ("mesh", f"RIM_BLUR_{name[-2:]}", tyre_pos, tyre[1], 2)
+            wheels.append(("dummy", name, translate(x, 0.33, z), [("mesh", f"TYRE_{name[-2:]}", tyre_pos, tyre[1], 2), blur]))
+        body_pos, body_tri = grid(-0.9, 0.9, -2.0, 2.1, 0.6, detail)
+        roof = [(x, 1.25, z) for x, _, z in grid(-0.6, 0.6, -0.8, 0.6, 1.25, 3)[0]]
+        roof_tri = grid(0, 1, 0, 1, 0, 3)[1]
+        return [("mesh", "body", body_pos, body_tri, 0), ("mesh", "glass", roof, roof_tri, 1), *wheels]
+
+    materials = [("EXT_Carpaint", "ksPerPixelMultiMap", "paint.dds", 0), ("GLASS", "ksPerPixelAlpha", "", 1), ("Tyre", "ksTyres", "", 0)]
+    textures = {"paint.dds": dds_dxt1(0xF800)}  # pure red
     if plain:
-        kn5.write(folder / f"{car}_lod_d.kn5", nodes)
-        (folder / "lods.ini").write_text(f"[LOD_0]\nFILE={car}.kn5\n[LOD_3]\nFILE={car}_lod_d.kn5\n", encoding="utf-8")
+        kn5.write(folder / f"{car}.kn5", nodes(12), materials=materials, textures=textures)
+        kn5.write(folder / f"{car}_lod_d.kn5", nodes(6), materials=materials, textures=textures)
+        (folder / "lods.ini").write_text(f"[LOD_0]\nFILE={car}.kn5\nIN=0\nOUT=15\n[LOD_3]\nFILE={car}_lod_d.kn5\nIN=15\nOUT=1000\n", encoding="utf-8")
     else:
         (folder / f"{car}.kn5").write_bytes(b"\x00protected by its author" * 10)
     (folder / "data.acd").write_bytes(b"packed")

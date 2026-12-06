@@ -3,11 +3,15 @@ Assetto Corsa cars, from the user's own install: the catalogue (each car's
 card, `ui/ui_car.json`: name, brand, class, power, weight, drivetrain) and a car
 file for the 3DHeat viewer with every car in its own shape at its true size.
 
-A car's shape is its lowest-detail model (the last level `lods.ini` names, or
-the car's main `.kn5`), its wheels where the model's `WHEEL_LF` / `WHEEL_RF` /
-`WHEEL_LR` / `WHEEL_RR` nodes are. A car's physics (`data.acd`) is a packed
-file the game protects; it is not opened. A model file that is not plain is
-skipped and the car keeps only its card.
+A car is drawn as the game draws it: every level of detail `lods.ini` names,
+the finest (the car's main `.kn5`) whole and unreduced, each coarser one as the
+game has it. Each level is the body and the four wheels apart (what sits under
+the model's `WHEEL_LF` / `WHEEL_RF` / `WHEEL_LR` / `WHEEL_RR` nodes: tyre, rim,
+disc), so the viewer can turn and steer them, with each face's material: its
+kind (paint, glass, a lamp, tyre, rim, chrome, trim, interior) and the average
+colour of its diffuse texture where the file embeds one. A car's physics
+(`data.acd`) is a packed file the game protects; it is not opened. A model file
+that is not plain is skipped and the car keeps only its card.
 
 The car file is made on the machine the game is on, for that machine's viewer:
 the shapes are the game's, and the file is never shared.
@@ -27,9 +31,11 @@ import numpy as np
 from . import __version__, kn5
 from .install import read_ini, read_json
 
-MAGIC = b"H3DCARS1"
+MAGIC = b"H3DCARS2"
+FORMAT_VERSION = 2
 WHEEL_NODES = ("WHEEL_LF", "WHEEL_RF", "WHEEL_LR", "WHEEL_RR")
-MAX_FACES = 30_000
+#: Most vertices in one piece of a part: its triangles index them in 16 bits.
+MAX_PIECE = 65_000
 
 
 @dataclass
@@ -53,19 +59,24 @@ class Car:
         m = re.search(r"\b(19[0-9]{2}|20[0-9]{2})\b", f"{y or ''} {self.name}")
         return int(m.group(1)) if m else None
 
-    def model_files(self) -> list[Path]:
-        """The car's models from the least detailed up."""
-        files: list[Path] = []
+    def lod_files(self) -> list[tuple[Path, float | None]]:
+        """The car's models from the finest down, each with the distance the game stops drawing it at (m)."""
+        files: list[tuple[Path, float | None]] = []
         lods = self.folder / "lods.ini"
         if lods.is_file():
             ini = read_ini(lods)
-            for sec in sorted((s for s in ini if s.upper().startswith("LOD_")), key=lambda s: int(re.sub(r"\D", "", s) or 0), reverse=True):
+            for sec in sorted((s for s in ini if s.upper().startswith("LOD_")), key=lambda s: int(re.sub(r"\D", "", s) or 0)):
                 f = ini[sec].get("FILE")
-                if f and (self.folder / f).is_file():
-                    files.append(self.folder / f)
+                if f and (self.folder / f).is_file() and all(p != self.folder / f for p, _ in files):
+                    files.append((self.folder / f, _number(ini[sec].get("OUT"))))
         main = self.folder / f"{self.id}.kn5"
-        if main.is_file() and main not in files:
-            files.append(main)
+        if main.is_file() and all(p != main for p, _ in files):
+            files.insert(0, (main, None))
+        return files
+
+    def model_files(self) -> list[Path]:
+        """Every model file worth trying, finest first: the levels, then any other `.kn5` but a collider."""
+        files = [p for p, _ in self.lod_files()]
         for p in sorted(self.folder.glob("*.kn5")):
             if p not in files and "collider" not in p.name.lower():
                 files.append(p)
@@ -117,24 +128,170 @@ def all_cars(install: Path) -> list[Car]:
 # ----------------------------------------------------------------- shapes
 
 
+#: What a material is, from words in its name, shader and diffuse texture, first match wins.
+KINDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("tyre", ("tyre", "tire", "kstyres")),
+    ("glass", ("glass", "window", "windscreen", "windshield", "visor", "lexan", "perspex")),
+    ("taillight", ("taillight", "tail_light", "taillamp", "brakelight", "brake_light", "rearlight", "rear_light", "light_r", "lights_r", "stoplight")),
+    ("light", ("headlight", "head_light", "headlamp", "lamp", "light", "led", "indicator", "blinker")),
+    ("rim", ("rim", "wheel", "spoke", "hub", "nut")),
+    ("chrome", ("chrome", "chromed", "mirror", "exhaust", "metal", "alu", "steel")),
+    ("interior", ("int_", "interior", "cockpit", "seat", "dash", "steer", "gauge", "belt", "pedal", "carpet")),
+    ("paint", ("carpaint", "car_paint", "paint", "body", "livery", "skin", "exterior")),
+    ("trim", ("black", "plastic", "rubber", "grill", "grille", "carbon", "matte", "trim", "mesh", "net", "under", "floor", "chassis")),
+)
+#: The colour of a kind when the file gives none (sRGB 0-1).
+DEFAULT_COLOUR = {
+    "paint": (0.8, 0.8, 0.8), "glass": (0.08, 0.09, 0.11), "light": (0.95, 0.93, 0.85), "taillight": (0.55, 0.05, 0.05),
+    "tyre": (0.12, 0.12, 0.13), "rim": (0.7, 0.71, 0.74), "chrome": (0.78, 0.79, 0.82), "trim": (0.1, 0.1, 0.11),
+    "interior": (0.2, 0.2, 0.21), "other": (0.5, 0.5, 0.52),
+}
+
+
+def material_kind(m: kn5.Material) -> str:
+    text = " ".join([m.name, m.shader, *m.textures.values()]).lower()
+    if m.blend == 1 and not any(w in text for w in ("light", "lamp", "led", "decal", "logo", "sticker", "number")):
+        return "glass"
+    for kind, words in KINDS:
+        if any(w in text for w in words):
+            return kind
+    return "other"
+
+
+def dds_average(raw: bytes) -> tuple[float, float, float] | None:
+    """The average colour of a DDS image (sRGB 0-1): BC1-BC3 from their blocks' end colours, or 32/24-bit pixels. None for anything else."""
+    if len(raw) < 128 or raw[:4] != b"DDS ":
+        return None
+    four = raw[84:88]
+    body = np.frombuffer(raw, dtype=np.uint8, offset=128)
+    if four in (b"DXT1", b"DXT2", b"DXT3", b"DXT4", b"DXT5"):
+        block = 8 if four == b"DXT1" else 16
+        colour_at = 0 if block == 8 else 8
+        width, height = struct.unpack_from("<II", raw, 16)[::-1]
+        n = min(len(body) // block, max(1, ((width + 3) // 4) * ((height + 3) // 4)))
+        if n < 1:
+            return None
+        blocks = body[: n * block].reshape(n, block)
+        step = max(1, n // 4096)
+        blocks = blocks[::step]
+        c = blocks[:, colour_at : colour_at + 4].copy().view("<u2").astype(np.int32)
+        rgb = np.stack([(c >> 11) & 31, (c >> 5) & 63, c & 31], axis=-1).astype(np.float64) / np.array([31, 63, 31])
+        return tuple(float(v) for v in rgb.reshape(-1, 3).mean(axis=0))  # type: ignore[return-value]
+    bits = struct.unpack_from("<I", raw, 88)[0]
+    if bits in (24, 32) and not four.strip(b"\0"):
+        size = bits // 8
+        n = len(body) // size
+        if n < 1:
+            return None
+        px = body[: n * size].reshape(n, size)[:: max(1, n // 65536)].astype(np.float64) / 255
+        r_mask = struct.unpack_from("<I", raw, 92)[0]
+        order = (2, 1, 0) if r_mask == 0x00FF0000 else (0, 1, 2)
+        return tuple(float(px[:, k].mean()) for k in order)  # type: ignore[return-value]
+    return None
+
+
+def material_entry(m: kn5.Material, model: kn5.Model) -> dict:
+    kind = material_kind(m)
+    colour = None
+    tex = m.textures.get("txDiffuse")
+    if tex and model.data is not None and tex in model.texture_spans:
+        at, size = model.texture_spans[tex]
+        colour = dds_average(model.data[at : at + size])
+    out = {"name": m.name, "kind": kind, "colour": [round(v, 3) for v in (colour or DEFAULT_COLOUR[kind])]}
+    if kind == "glass":
+        out["alpha"] = 0.45
+    return out
+
+
+@dataclass
+class Piece:
+    positions: np.ndarray  # (n, 3) metres, car axes
+    normals: np.ndarray | None  # (n, 3)
+    faces: np.ndarray  # (m, 3) into this piece
+    groups: list[tuple[int, int]]  # (material, face count), tiling the faces in order
+
+
+@dataclass
+class Part:
+    name: str
+    role: str  # body | wheel
+    pivot: list[float]
+    pieces: list[Piece]
+    wheel: int | None = None
+
+    @property
+    def faces(self) -> int:
+        return sum(len(p.faces) for p in self.pieces)
+
+
+@dataclass
+class Lod:
+    parts: list[Part]
+    distance: float | None = None
+
+
 @dataclass
 class Shape:
-    positions: np.ndarray  # (n, 3) metres, x right, y up, z forward
-    faces: np.ndarray  # (m, 3)
+    lods: list[Lod]
+    materials: list[dict]
     wheels: list[list[float]]  # x, y, z, radius: FL, FR, RL, RR
+    lights: list[list[float]]
     height: float
     length: float
 
+    @property
+    def positions(self) -> np.ndarray:
+        """The finest level's vertices, every part."""
+        return np.concatenate([p.positions for part in self.lods[0].parts for p in part.pieces])
 
-def shape(model: kn5.Model) -> Shape | None:
-    """The car's body in the viewer's car axes, its wheels apart. None without its four wheel nodes."""
+
+@dataclass
+class Frame:
+    """The car's own axes in a model's world: x right, y up from the road, z forward, about the wheels' middle."""
+
+    origin: np.ndarray
+    right: np.ndarray
+    forward: np.ndarray
+    centres: np.ndarray
+    radii: list[float]
+
+    def local(self, p: np.ndarray) -> np.ndarray:
+        d = p - self.origin
+        return np.c_[d @ self.right, d[:, 1], d @ self.forward]
+
+    def turn(self, n: np.ndarray) -> np.ndarray:
+        return np.c_[n @ self.right, n[:, 1], n @ self.forward]
+
+
+def wheel_of(m: kn5.Mesh) -> int | None:
+    """Which wheel a mesh turns with (0-3: FL, FR, RL, RR), by the wheel node it hangs under or its own name."""
+    for k, n in enumerate(WHEEL_NODES):
+        if n in m.path or m.name.upper().startswith(n):
+            return k
+    return None
+
+
+def drawn(m: kn5.Mesh, model: kn5.Model) -> bool:
+    """Whether the game draws a mesh on the car seen from outside."""
+    if not m.visible or not m.renderable or not len(m.indices):
+        return False
+    words = " ".join([m.name, *m.path]).upper()
+    if "BLUR" in words or "SHADOW" in words or "COLLIDER" in words:
+        return False
+    # The cockpit is in the file twice: high detail for the driver's eye, low from outside.
+    if ("COCKPIT_HR" in words or "STEER_HR" in words) and any("COCKPIT_LR" in " ".join([d.name, *d.path]).upper() for d in model.dummies):
+        return False
+    return True
+
+
+def frame_of(model: kn5.Model) -> Frame | None:
     nodes = {d.name: d for d in model.dummies}
     if not all(n in nodes for n in WHEEL_NODES):
         return None
     centres = np.array([nodes[n].position for n in WHEEL_NODES], dtype=np.float64)
     radii = []
-    for n in WHEEL_NODES:
-        pts = [m.world_positions() for m in model.meshes if n in m.path or m.name.upper().startswith(n)]
+    for k in range(4):
+        pts = [m.world_positions() for m in model.meshes if wheel_of(m) == k and drawn(m, model)]
         if pts:
             p = np.concatenate(pts)
             radii.append(float((p[:, 1].max() - p[:, 1].min()) / 2))
@@ -148,111 +305,249 @@ def shape(model: kn5.Model) -> Shape | None:
     left[1] = 0
     if np.linalg.norm(forward) < 0.5 or np.linalg.norm(left) < 0.5:
         return None
-    fz = forward / np.linalg.norm(forward)
     # The car's own right, from which wheels the model calls left and right:
     # whichever way round the game's world is, the shape keeps its sides.
     right = -left / np.linalg.norm(left)
-    meshes = [m for m in model.meshes if m.visible and not any(n in m.path or m.name.upper().startswith(n) for n in WHEEL_NODES)]
-    if not meshes:
-        return None
-    body = [m.world_positions() for m in meshes]
-    faces = []
-    base = 0
-    for m in meshes:
-        faces.append(m.indices + base)
-        base += len(m.positions)
-    pts = np.concatenate(body)
-    tri = np.concatenate(faces)
     ground = float(np.mean(centres[:, 1] - np.array(radii)))
     mid = (centres.max(axis=0) + centres.min(axis=0)) / 2
-
-    def local(p: np.ndarray) -> np.ndarray:
-        d = p - np.array([mid[0], ground, mid[2]])
-        return np.c_[d @ right, d[:, 1], d @ fz]
-
-    pos = local(pts)
-    wheels = [[*map(float, local(centres[k : k + 1])[0]), radii[k]] for k in range(4)]
-    pos, tri = simplify(pos, tri, MAX_FACES)
-    return Shape(pos, tri, [[round(v, 4) for v in w] for w in wheels], float(pos[:, 1].max()), float(np.ptp(pos[:, 2])))
+    return Frame(np.array([mid[0], ground, mid[2]]), right, forward / np.linalg.norm(forward), centres, radii)
 
 
-def simplify(pos: np.ndarray, tri: np.ndarray, faces: int) -> tuple[np.ndarray, np.ndarray]:
-    """Vertex clustering on a grid made coarser until the shape fits `faces` and 16-bit indices."""
-    cell = 0.0
-    p, t = pos, tri
-    while len(t) > faces or len(p) > 65_000:
-        cell = 0.01 if cell == 0 else cell * 1.5
-        key = np.floor(pos / cell).astype(np.int64)
-        _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-        inverse = inverse.reshape(-1)
-        sums = np.zeros((len(first), 3))
-        np.add.at(sums, inverse, pos)
-        counts = np.bincount(inverse, minlength=len(first))[:, None]
-        p = sums / counts
-        t = inverse[tri]
-        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
-        t = np.unique(np.sort(t, axis=1), axis=0) if len(t) else t
-        if cell > 1.0:
-            break
-    # Only the vertices still in use.
-    used, remap = np.unique(t, return_inverse=True)
-    return p[used], remap.reshape(-1, 3).astype(np.uint32)
+def pieces(pos: np.ndarray, nrm: np.ndarray | None, tri: np.ndarray, mat: np.ndarray) -> list[Piece]:
+    """A part's triangles, sorted by material, cut into pieces of at most `MAX_PIECE` vertices each."""
+    order = np.argsort(mat, kind="stable")
+    tri, mat = tri[order], mat[order]
+    out: list[Piece] = []
+    start = 0
+    while start < len(tri):
+        end = len(tri)
+        if len(np.unique(tri[start:end])) > MAX_PIECE:
+            lo, hi = start + 1, end  # the longest run that fits: lo fits, hi may not
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if len(np.unique(tri[start:mid])) <= MAX_PIECE:
+                    lo = mid
+                else:
+                    hi = mid
+            end = lo if len(np.unique(tri[start:hi])) > MAX_PIECE else hi
+        used, local = np.unique(tri[start:end], return_inverse=True)
+        m = mat[start:end]
+        cuts = np.flatnonzero(np.diff(m)) + 1
+        runs = np.split(m, cuts)
+        out.append(Piece(pos[used], None if nrm is None else nrm[used], local.reshape(-1, 3).astype(np.uint32), [(int(r[0]), len(r)) for r in runs]))
+        start = end
+    return out
+
+
+def lod_parts(model: kn5.Model, frame: Frame, materials: dict[str, int], entries: list[dict]) -> list[Part]:
+    """One level's body and wheels in the car's axes; `materials` (name to index) and `entries` grow with any material not seen before."""
+    groups: dict[int | None, list[kn5.Mesh]] = {}
+    for m in model.meshes:
+        if drawn(m, model):
+            groups.setdefault(wheel_of(m), []).append(m)
+    parts = []
+    for wheel in (None, 0, 1, 2, 3):
+        meshes = groups.get(wheel, [])
+        if not meshes:
+            continue
+        pos, nrm, tri, mat = [], [], [], []
+        base = 0
+        for m in meshes:
+            mm = model.materials[m.material] if 0 <= m.material < len(model.materials) else kn5.Material("default", "")
+            key = mm.name
+            if key not in materials:
+                materials[key] = len(materials)
+                entries.append(material_entry(mm, model))
+            pos.append(frame.local(m.world_positions()))
+            n = m.world_normals()
+            nrm.append(frame.turn(n) if n is not None else np.zeros((len(m.positions), 3)))
+            tri.append(m.indices + base)
+            mat.append(np.full(len(m.indices), materials[key], dtype=np.int32))
+            base += len(m.positions)
+        all_tri = np.concatenate(tri)
+        pivot = [0.0, 0.0, 0.0] if wheel is None else [float(v) for v in frame.local(frame.centres[wheel : wheel + 1])[0]]
+        parts.append(Part(
+            "body" if wheel is None else WHEEL_NODES[wheel].lower(), "body" if wheel is None else "wheel",
+            [round(v, 4) for v in pivot], pieces(np.concatenate(pos), np.concatenate(nrm), all_tri, np.concatenate(mat)), wheel,
+        ))
+    return parts
+
+
+def shape(models: list[tuple[kn5.Model, float | None]]) -> Shape | None:
+    """A car from its levels of detail (finest first) in the car's axes, the axes taken from the finest. None without its four wheel nodes."""
+    if not models:
+        return None
+    frame = frame_of(models[0][0])
+    if frame is None:
+        return None
+    entries: list[dict] = []
+    index: dict[str, int] = {}
+    lods = []
+    for model, distance in models:
+        parts = lod_parts(model, frame, index, entries)
+        if any(p.role == "body" for p in parts):
+            lods.append(Lod(parts, distance))
+    if not lods:
+        return None
+    wheels = [[*map(float, frame.local(frame.centres[k : k + 1])[0]), frame.radii[k]] for k in range(4)]
+    body = np.concatenate([p.positions for part in lods[0].parts if part.role == "body" for p in part.pieces])
+    lights = tail_lights(lods[0], entries)
+    return Shape(lods, entries, [[round(v, 4) for v in w] for w in wheels], lights, float(body[:, 1].max()), float(np.ptp(body[:, 2])))
+
+
+def tail_lights(lod: Lod, materials: list[dict]) -> list[list[float]]:
+    """The middle of each side's tail-lamp faces, where the materials say which they are."""
+    pts = []
+    for part in lod.parts:
+        if part.role != "body":
+            continue
+        for p in part.pieces:
+            at = 0
+            for mat, n in p.groups:
+                if materials[mat]["kind"] == "taillight":
+                    pts.append(p.positions[p.faces[at : at + n].reshape(-1)])
+                at += n
+    if not pts:
+        return []
+    p = np.concatenate(pts)
+    p = p[p[:, 2] < np.median(p[:, 2]) + 0.3]
+    out = []
+    for side in (p[p[:, 0] < 0], p[p[:, 0] >= 0]):
+        if len(side):
+            out.append([round(float(v), 4) for v in side.mean(axis=0)])
+    return out
+
+
+def car_blob(s: Shape) -> tuple[bytes, list[dict]]:
+    """A car's buffers, and its levels as the header describes them (offsets into the buffers)."""
+    data = bytearray()
+
+    def put(raw: bytes) -> int:
+        while len(data) % 2:
+            data.append(0)
+        at = len(data)
+        data.extend(raw)
+        return at
+
+    lods = []
+    for lod in s.lods:
+        parts = []
+        for part in lod.parts:
+            pcs = []
+            for p in part.pieces:
+                vertex_at = put(np.clip(np.round(p.positions * 1000), -32767, 32767).astype("<i2").tobytes())
+                normal_at = -1
+                if p.normals is not None and np.any(p.normals):
+                    normal_at = put(np.clip(np.round(p.normals * 127), -127, 127).astype("i1").tobytes())
+                face_at = put(p.faces.astype("<u2").tobytes())
+                pcs.append({"vertexAt": vertex_at, "vertices": int(len(p.positions)), "normalAt": normal_at,
+                            "faceAt": face_at, "faces": int(len(p.faces)), "groups": [list(g) for g in p.groups]})
+            entry = {"name": part.name, "role": part.role, "pivot": part.pivot, "pieces": pcs}
+            if part.wheel is not None:
+                entry["wheel"] = part.wheel
+            parts.append(entry)
+        out = {"parts": parts}
+        if lod.distance is not None:
+            out["distance"] = lod.distance
+        lods.append(out)
+    return bytes(data), lods
 
 
 def pack(cars: list[tuple[Car, Shape]], path: Path, *, source: str = "assetto-corsa") -> int:
-    """The viewer's car file (`.h3dcars`): a JSON header, then per car int16 millimetre vertices and 16-bit faces; gzip."""
-    data = bytearray()
+    """
+    The viewer's car file (`.h3dcars`, version 2): `H3DCARS2`, a u32 header length, the JSON header, spaces to a
+    multiple of 4, then each car's buffers as one gzip member (int16 millimetre vertices, int8 normals, 16-bit faces).
+    """
+    blobs = []
     entries = []
     for car, s in cars:
-        verts = np.clip(np.round(s.positions * 1000), -32767, 32767).astype("<i2")
-        while len(data) % 2:
-            data.append(0)
-        vertex_at = len(data)
-        data += verts.tobytes()
-        face_at = len(data)
-        data += s.faces.astype("<u2").tobytes()
+        raw, lods = car_blob(s)
+        blob = gzip.compress(raw, compresslevel=6)
+        blobs.append(blob)
         brand = car.brand or car.name.split(" ")[0]
         model = car.name[len(brand):].strip() if car.name.lower().startswith(brand.lower()) else car.name
         entries.append({
             "key": car.id, "ordinals": [], "make": brand, "model": model or car.id, "year": car.year(),
-            "height": round(s.height, 3), "length": round(s.length, 3), "wheels": s.wheels, "lights": [],
-            "vertexAt": vertex_at, "vertices": int(len(verts)), "faceAt": face_at, "faces": int(len(s.faces)),
+            "height": round(s.height, 3), "length": round(s.length, 3), "wheels": s.wheels, "lights": s.lights,
+            "materials": s.materials, "lods": lods, "dataAt": 0, "dataBytes": len(blob), "rawBytes": len(raw),
         })
-    header = json.dumps({"version": 1, "game": "assetto-corsa", "source": f"{source} {__version__}", "cars": entries}).encode()
-    out = bytearray(MAGIC + struct.pack("<I", len(header)) + header)
-    out += bytes(-len(out) & 3)
-    out += data
+
+    def header() -> bytes:
+        return json.dumps({"format": "heat3d-cars", "version": FORMAT_VERSION, "game": "assetto-corsa", "source": f"{source} {__version__}", "cars": entries}, separators=(",", ":")).encode()
+
+    # The offsets live in the header, whose length they change: settle them in a couple of rounds.
+    for _ in range(4):
+        start = 12 + len(header())
+        start += -start & 3
+        at = start
+        for e, b in zip(entries, blobs):
+            e["dataAt"] = at
+            at += len(b)
+        h = header()
+        if 12 + len(h) + (-(12 + len(h)) & 3) == start:
+            break
+    else:
+        raise RuntimeError("the car file's header did not settle")
+    out = bytearray(MAGIC + struct.pack("<I", len(h)) + h)
+    out += b" " * (-len(out) & 3)
     path.parent.mkdir(parents=True, exist_ok=True)
-    raw = gzip.compress(bytes(out), compresslevel=6)
-    path.write_bytes(raw)
-    return len(raw)
+    with open(path, "wb") as f:
+        f.write(out)
+        for b in blobs:
+            f.write(b)
+    return path.stat().st_size
+
+
+def read_pack(path: Path) -> tuple[dict, list[bytes]]:
+    """A written file's header and each car's buffers (for tests and checks)."""
+    raw = Path(path).read_bytes()
+    if raw[:8] != MAGIC:
+        raise ValueError(f"{path} is not a version 2 car file")
+    (n,) = struct.unpack_from("<I", raw, 8)
+    header = json.loads(raw[12 : 12 + n])
+    return header, [gzip.decompress(raw[c["dataAt"] : c["dataAt"] + c["dataBytes"]]) for c in header["cars"]]
 
 
 def build_pack(install: Path, out: Path, *, only: list[str] | None = None, log=print) -> dict:
-    """Every car's shape into one car file; returns counts and the cars skipped, with why."""
+    """Every car's levels of detail into one car file; returns counts and the cars skipped, with why."""
     done: list[tuple[Car, Shape]] = []
     skipped: dict[str, str] = {}
     for car in all_cars(install):
         if only and car.id not in only:
             continue
         why = "no model file"
-        for f in car.model_files():
+        levels: list[tuple[kn5.Model, float | None]] = []
+        for f, distance in car.lod_files():
             if not kn5.is_plain(f):
                 why = f"{f.name} is not a plain model file"
                 continue
             try:
-                s = shape(kn5.read(f))
+                levels.append((kn5.read(f, keep=True), distance))
             except kn5.Unreadable as e:
                 why = f"{f.name}: {e}"
-                continue
+        # The finest level gives the car's axes; when it cannot, the next readable one does.
+        s = None
+        while levels and s is None:
+            s = shape(levels)
             if s is None:
-                why = f"{f.name} has no four wheel nodes"
-                continue
-            done.append((car, s))
-            break
-        else:
+                why = "no model file with four wheel nodes"
+                levels = levels[1:]
+        if s is None:
+            for f in car.model_files():
+                if any(f == p for p, _ in car.lod_files()) or not kn5.is_plain(f):
+                    continue
+                try:
+                    s = shape([(kn5.read(f, keep=True), None)])
+                except kn5.Unreadable:
+                    continue
+                if s is not None:
+                    break
+        if s is None:
             skipped[car.id] = why
             log(f"  {car.id}: skipped, {why}")
+            continue
+        done.append((car, s))
+        log(f"  {car.id}: {len(s.lods)} levels, finest {sum(p.faces for p in s.lods[0].parts):,} triangles")
     size = pack(done, out) if done else 0
     if done:
         log(f"wrote {out} ({size} bytes): {len(done)} cars, {len(skipped)} skipped")
