@@ -2,6 +2,8 @@
 
 ## 0.6.0
 
+- Layered ground whose detail layer is stretched across many images (a multiplier below 1, e.g. 0.0015) no longer
+  fails with MemoryError: only the part of the detail that shows is stretched to the image.
 - Cars look as the game draws them (car file version 3, `H3DCARS3`): each car in its default skin
   (`skins/default`, else the first skin folder by name; the skin's textures win over the model's). Per material
   its base colour with the skin's detail texture baked in where the diffuse is clear (most cars' paint colour

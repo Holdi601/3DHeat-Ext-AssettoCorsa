@@ -67,8 +67,15 @@ def tiled(detail: np.ndarray, times: float, width: int, height: int) -> np.ndarr
     tw, th = max(1, round(width / times)), max(1, round(height / times))
     if tw < 4 or th < 4:
         return np.broadcast_to(detail[:, :, :3].reshape(-1, 3).mean(axis=0), (height, width, 3)).astype(np.float32)
-    small = np.asarray(Image.fromarray(np.ascontiguousarray(detail[:, :, :3])).resize((tw, th), Image.BOX), dtype=np.float32)
-    reps = (-(-height // th), -(-width // tw), 1)
+    # Less than one repeat across the image (a multiplier below 1, e.g. 0.0015): only the corner of the detail
+    # that shows, stretched to the image - not the whole detail scaled up to hundreds of thousands of pixels.
+    dh, dw = detail.shape[:2]
+    cw = dw if tw <= width else max(1, round(dw * width / tw))
+    ch = dh if th <= height else max(1, round(dh * height / th))
+    ow, oh = min(tw, width), min(th, height)
+    small = np.asarray(Image.fromarray(np.ascontiguousarray(detail[:ch, :cw, :3])).resize((ow, oh), Image.BOX),
+                       dtype=np.float32)
+    reps = (-(-height // oh), -(-width // ow), 1)
     return np.tile(small, reps)[:height, :width]
 
 

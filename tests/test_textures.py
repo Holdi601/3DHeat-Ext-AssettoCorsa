@@ -142,3 +142,17 @@ def test_layered_ground_and_detail_maps_are_baked():
     assert out2[0, 0, :3].tolist() == [10, 10, 10] and out2[0, -1, :3].tolist() == [200, 180, 160]
     m3 = M("ksPerPixelMultiMap", {"detailUVMultiplier": 0.0}, {"txDetail": "d"})
     assert textures.bake(m3, diffuse, lambda slot: solid((200, 180, 160), size=16)) is diffuse
+
+
+def test_a_detail_stretched_far_past_the_image_is_cropped_not_scaled_up():
+    # A multiplier of 0.0015 (a real track's ground layer): a 512 px image shows 0.15 % of the detail, which used to
+    # be scaled up to 341,333 px a side first (MemoryError). Now only the corner that shows is stretched to the image.
+    detail = np.zeros((512, 512, 4), np.uint8)
+    detail[:, :, 0] = 200  # red everywhere ...
+    detail[:2, :2, :3] = (10, 20, 30)  # ... but the corner that shows
+    out = textures.tiled(detail, 0.0015, 512, 256)
+    assert out.shape == (256, 512, 3)
+    assert np.allclose(out[0, 0], (10, 20, 30)) and np.allclose(out[-1, -1], (10, 20, 30))
+    # Repeats of at least one across still tile as before.
+    two = textures.tiled(detail, 2.0, 512, 512)
+    assert two.shape == (512, 512, 3) and np.allclose(two[0, 0], two[256, 256])
