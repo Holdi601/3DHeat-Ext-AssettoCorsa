@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0
+
+- Cars look as the game draws them (car file version 3, `H3DCARS3`): each car in its default skin
+  (`skins/default`, else the first skin folder by name; the skin's textures win over the model's). Per material
+  its base colour with the skin's detail texture baked in where the diffuse is clear (most cars' paint colour
+  is the skin's `metal_detail.dds`), its normal map in glTF's green-up convention (read off each map, as car
+  models mix both), a roughness/metal map from `txMaps` and the specular values where they vary, else constant
+  `roughness`/`metallic`, and its alpha mode (glass BLEND, grilles and logos MASK, sun strips and rim decals
+  BLEND as kind `decal`). Each piece carries its texture coordinates (`uvAt`); images (JPEG, PNG where alpha is
+  used; base <= 1,024 px, maps <= 512, tyres/glass/small parts <= 256, about 4 MB a car) are written once each
+  at the file offsets the header gives. `cars --no-textures` writes version 2 as before.
+- Material kinds come from the material's name first (`EXT_Carpaint` is paint, not chrome after its
+  `metal_detail` texture); broken-glass meshes (shown only after a crash) are left out.
+- `cars.write_file` writes either version for other tools (the ACC tool's stand-in cars).
+
 ## 0.5.0
 
 - Courses look as the game draws them (course format 2): every visible mesh with its base-colour texture,

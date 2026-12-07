@@ -88,7 +88,7 @@ def test_cli_course_from_a_session_file_picks_the_driven_layout(install, tmp_pat
 
 def test_the_car_file_has_each_car_in_its_own_shape(install, tmp_path):
     out = tmp_path / "ac.h3dcars"
-    res = cars.build_pack(install, out, log=lambda *_: None)
+    res = cars.build_pack(install, out, textures=False, log=lambda *_: None)
     assert res["cars"] == 1 and "other_coupe" in res["skipped"]
     assert out.read_bytes()[:8] == b"H3DCARS2"
     header, blobs = cars.read_pack(out)

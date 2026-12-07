@@ -80,13 +80,16 @@ options:
 ## cars
 
 ```text
-usage: heat3d-ac cars [-h] [-o OUT] [--only [ONLY ...]] [--install INSTALL]
+usage: heat3d-ac cars [-h] [-o OUT] [--only [ONLY ...]] [--no-textures]
+                      [--install INSTALL]
 
 options:
   -h, --help         show this help message and exit
   -o, --out OUT      the .h3dcars file (default: $HEAT3D_LEVELS/assetto-
                      corsa/assetto-corsa.h3dcars)
   --only [ONLY ...]  only these car ids
+  --no-textures      shapes and flat colours only, no skins (a smaller file,
+                     version 2 as before 0.6.0)
   --install INSTALL  the game's folder, when it is in no Steam library
 ```
 

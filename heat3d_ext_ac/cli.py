@@ -156,7 +156,7 @@ def cmd_cars(a) -> int:
     if install is None:
         return 2
     out = Path(a.out or (_levels() / "assetto-corsa.h3dcars"))
-    res = build_pack(install, out, only=a.only)
+    res = build_pack(install, out, only=a.only, textures=not a.no_textures)
     if not res["cars"]:
         print("no car with a plain model file and four wheel nodes", file=sys.stderr)
         return 2
@@ -266,6 +266,8 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser("cars", help="every car in its own shape and size, as a car file for the Race tab")
     q.add_argument("-o", "--out", default=None, help="the .h3dcars file (default: $HEAT3D_LEVELS/assetto-corsa/assetto-corsa.h3dcars)")
     q.add_argument("--only", nargs="*", default=None, help="only these car ids")
+    q.add_argument("--no-textures", action="store_true",
+                   help="shapes and flat colours only, no skins (a smaller file, version 2 as before 0.6.0)")
     install_arg(q)
     q.set_defaults(run=cmd_cars)
 

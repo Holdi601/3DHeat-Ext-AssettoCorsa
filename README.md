@@ -85,7 +85,7 @@ start line and the cars are named as the game names them).
 | `games [--json]` | whether Assetto Corsa is installed, and its replay folder |
 | `tracks [--json]` | every track and layout, the game's and mods', with name, length and origin |
 | `course <lap or session file \| track[@layout]>` | one layout as a course: `<track>__<layout>.glb` and `.course.json`; from a lap file the layout is the one it names, or the one whose racing line the lap follows |
-| `cars [-o file.h3dcars] [--only ID...]` | every car's shape in one car file |
+| `cars [-o file.h3dcars] [--only ID...] [--no-textures]` | every car's shape in its default skin, in one car file |
 | `catalogue [--json] [-o file]` | the cars' cards and the tracks' layouts |
 | `replays [folder]` | the replays found |
 | `convert <replay or folder> [-o out]` | replays into `heat3d-session` files, one per replay |
@@ -132,10 +132,32 @@ it and the room either side of it, the pit lane, the timing lines
 point-to-point layouts, the start and finish gates.
 
 **The car file** (`.h3dcars`): per car its folder name (the id the telemetry
-and the replays name it by), make, model, year, length, height, and its four
-wheels; the shape from the car's least detailed model, simplified to at most
-30,000 faces. Cars whose model is not a plain file keep their card only and are
-listed as skipped. A car's physics file (`data.acd`) is not opened.
+and the replays name it by), make, model, year, length, height, its four
+wheels and tail lamps, and the car as the game draws it: every level of detail
+`lods.ini` names with the distance the game switches at, the finest (the car's
+main `.kn5`) whole and unreduced. Each level is the body and the four wheels
+apart (what hangs under the `WHEEL_LF`, `WHEEL_RF`, `WHEEL_LR`, `WHEEL_RR`
+nodes: tyre, rim, disc; the blurred rims for speed, the cockpit's high-detail
+copy for the driver's view and the broken glass shown only after a crash are
+left out), with normals and each face's material: its kind (paint, glass, lamp,
+tail lamp, tyre, rim, chrome, trim, interior, decal), from its name first, then
+its shader and textures. Cars whose model is not a plain file keep their card
+only and are listed as skipped. A car's physics file (`data.acd`) is not opened.
+
+**Skins** (the default; `--no-textures` leaves them out): each car in its
+default skin - `skins/default`, else the first skin folder by name - with the
+skin's textures winning over the model's own. Per material its base colour
+(the diffuse texture with the skin's detail texture where the diffuse is clear,
+as the game's multimap shaders draw it: most cars' paint colour is the skin's
+`metal_detail.dds`), its normal map turned to glTF's green-up convention (each
+map's convention is read off the map: car models mix both), a roughness/metal
+map from the shader's `txMaps` and specular values where they vary (else the
+material's constant roughness and metal), and its alpha mode: glass blended,
+grilles and logos cut out, sun strips and rim decals blended as decals. Images
+are JPEG (PNG where alpha is used), base colour at most 1,024 pixels across
+(256 for tyres, glass, lamps and small parts), normal and roughness maps at
+most 512, about 4 MB a car at most, each image written once however many cars
+share it. Each piece also carries its texture coordinates.
 
 **The session file** from a replay (`heat3d-session`): the replay's first car
 (the player's) as laps, every other car under `others` with its driver's name
