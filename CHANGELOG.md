@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- The road of tracks whose `surfaces.ini` names it with a dash or a digit (`TRM-BRC` at Barcelona, `MONZA-ASPH`,
+  `ASPH-NURB`, `ASPH-SPA_BLACK`, `3DIMP` ...) is written as road. Such surfaces were drawn, but as unnamed ground.
+- `check-lap`: how much of a lap has the track's road under it, for laps from any source.
+
 ## 0.6.0
 
 - Layered ground whose detail layer is stretched across many images (a multiplier below 1, e.g. 0.0015) no longer

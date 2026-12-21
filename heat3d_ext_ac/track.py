@@ -62,7 +62,7 @@ COLOUR = {
 }
 #: The course file's version: 2 draws every visible mesh with its texture, the physics meshes as `nav:` parts.
 FORMAT_VERSION = 2
-PHYSICAL = re.compile(r"^(\d+)([A-Z][A-Z_]*)")
+PHYSICAL = re.compile(r"^(\d+)([A-Z].*)")
 
 
 @dataclass
@@ -189,12 +189,13 @@ def surface_keys(layout: Layout) -> dict[str, dict[str, str]]:
 
 def category(mesh_name: str, keys: dict[str, dict[str, str]]) -> str | None:
     """A mesh's part of the course; None for a mesh that is no physical surface (scenery)."""
-    m = PHYSICAL.match(mesh_name.upper())
-    if not m:
+    name = mesh_name.upper()
+    # A number, then one of the keys of surfaces.ini - which hold dashes and digits too (`TRM-BRC`, `3DIMP`).
+    key = next((k for k in sorted(keys, key=len, reverse=True) if re.match(r"\d+" + re.escape(k), name)), None)
+    m = PHYSICAL.match(name)
+    if not key and not m:
         return None
-    word = m.group(2)
-    key = next((k for k in sorted(keys, key=len, reverse=True) if word.startswith(k)), None)
-    probe = key or word
+    probe = key or re.match(r"[A-Z_]+", m.group(2)).group()  # type: ignore[union-attr]
     for pattern, name in CATEGORY:
         if pattern.search(probe):
             return name

@@ -8,6 +8,7 @@ heat3d-ac: Assetto Corsa tracks, cars and replays from your own install, for 3DH
     heat3d-ac catalogue [--json] [-o file]           the cars' cards and the tracks' lengths and layouts
     heat3d-ac replays                                the replays in your Documents folder
     heat3d-ac convert <replay|folder> [-o out]       replays into heat3d-session files
+    heat3d-ac check-lap <lap|session ...>            how much of each lap lies on the track's road
 
 Exit status: 0 done; 1 reading or writing failed; 2 nothing found (no install,
 no such track or replay; the message says which).
@@ -234,6 +235,39 @@ def cmd_convert(a) -> int:
     return 1 if failed else 0
 
 
+def cmd_check_lap(a) -> int:
+    from . import kn5
+    from .onroad import Road, check, road_triangles
+    from .track import find_layout
+
+    install = _install(a.install)
+    if install is None:
+        return 2
+    roads: dict[str, Road] = {}
+    low = 0
+    for f in a.files:
+        doc = json.loads(Path(f).read_text(encoding="utf-8"))
+        track, _, named = (a.track or "").partition("@")
+        track, layout = track or doc.get("track") or "", named or doc.get("layout") or ""
+        lay = find_layout(install, track, layout)
+        if lay is None:
+            print(f"{f}: no track {track}{'@' + layout if layout else ''} in the install", file=sys.stderr)
+            return 2
+        if lay.id not in roads:
+            try:
+                roads[lay.id] = Road(road_triangles(lay))
+            except kn5.Unreadable as e:
+                print(f"{lay.id}: {e}", file=sys.stderr)
+                return 1
+        for r in check(doc, roads[lay.id]):
+            if not r.lap.get("complete", True):
+                continue
+            bad = r.on < a.least
+            low += bad
+            print(f"{'LOW' if bad else 'ok '} {r.on:5.1f} % on the road, centre {r.above:.2f} m above it: {Path(f).name} lap {r.lap.get('number', '')}")
+    return 1 if low else 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog=TOOL, description="Assetto Corsa tracks, cars and replays from your own install, for 3DHeat.")
     p.add_argument("--version", action="version", version=f"{TOOL} {__version__}")
@@ -276,6 +310,13 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("-o", "--out", default=None, help="write the catalogue to this JSON file")
     install_arg(q)
     q.set_defaults(run=cmd_catalogue)
+
+    q = sub.add_parser("check-lap", help="how much of each complete lap lies on the track's road")
+    q.add_argument("files", nargs="+", help="lap or session files")
+    q.add_argument("--track", default=None, help="the track, with @layout, where the file does not name it as the game does")
+    q.add_argument("--least", type=float, default=98.0, help="percent below which the exit status is 1 (default 98)")
+    install_arg(q)
+    q.set_defaults(run=cmd_check_lap)
 
     q = sub.add_parser("replays", help="the Assetto Corsa replays in your Documents folder")
     q.add_argument("folder", nargs="?", default=None)

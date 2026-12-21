@@ -9,12 +9,12 @@ Every command and option as `heat3d-ac` prints them (`heat3d-ac <command> --help
 
 ```text
 usage: heat3d-ac [-h] [--version]
-                 {games,tracks,course,cars,catalogue,replays,convert} ...
+                 {games,tracks,course,cars,catalogue,check-lap,replays,convert} ...
 
 Assetto Corsa tracks, cars and replays from your own install, for 3DHeat.
 
 positional arguments:
-  {games,tracks,course,cars,catalogue,replays,convert}
+  {games,tracks,course,cars,catalogue,check-lap,replays,convert}
     games               whether Assetto Corsa is installed, and its replay
                         folder
     tracks              every track and layout in the install, the game's and
@@ -23,6 +23,7 @@ positional arguments:
     cars                every car in its own shape and size, as a car file for
                         the Race tab
     catalogue           the cars' cards and the tracks' layouts
+    check-lap           how much of each complete lap lies on the track's road
     replays             the Assetto Corsa replays in your Documents folder
     convert             replays into heat3d-session files (one per replay)
 
@@ -102,6 +103,24 @@ options:
   -h, --help         show this help message and exit
   --json
   -o, --out OUT      write the catalogue to this JSON file
+  --install INSTALL  the game's folder, when it is in no Steam library
+```
+
+## check-lap
+
+```text
+usage: heat3d-ac check-lap [-h] [--track TRACK] [--least LEAST]
+                           [--install INSTALL]
+                           files [files ...]
+
+positional arguments:
+  files              lap or session files
+
+options:
+  -h, --help         show this help message and exit
+  --track TRACK      the track, with @layout, where the file does not name it
+                     as the game does
+  --least LEAST      percent below which the exit status is 1 (default 98)
   --install INSTALL  the game's folder, when it is in no Steam library
 ```
 
