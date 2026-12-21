@@ -109,7 +109,7 @@ options:
 ## check-lap
 
 ```text
-usage: heat3d-ac check-lap [-h] [--track TRACK] [--least LEAST]
+usage: heat3d-ac check-lap [-h] [--track TRACK] [--least LEAST] [--set-height]
                            [--install INSTALL]
                            files [files ...]
 
@@ -121,6 +121,8 @@ options:
   --track TRACK      the track, with @layout, where the file does not name it
                      as the game does
   --least LEAST      percent below which the exit status is 1 (default 98)
+  --set-height       laps recorded without a height get the road's under them,
+                     written back into the file
   --install INSTALL  the game's folder, when it is in no Steam library
 ```
 

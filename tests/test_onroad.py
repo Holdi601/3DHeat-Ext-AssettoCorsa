@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from heat3d_ext_ac import cli, kn5, track
-from heat3d_ext_ac.onroad import Road, check, road_triangles
+from heat3d_ext_ac.onroad import FILLED, Road, check, road_triangles
 from tests.fixtures import grid, make_install, ring
 
 
@@ -66,3 +66,21 @@ def test_a_track_without_road_says_so(install, tmp_path):
     kn5.write(lay.root / "test_ring.kn5", [("mesh", "tree_01", *grid(0, 1, 0, 1), 0)])
     with pytest.raises(kn5.Unreadable, match="no road"):
         road_triangles(lay)
+
+
+def test_a_lap_without_height_gets_the_roads(install, tmp_path, capsys):
+    line = ring()
+    doc = session(line)
+    lap = doc["laps"][0]
+    lap["channels"]["y"] = [7.0] * len(line)  # whatever stood there is replaced
+    lap["meta"] = {"height": "not recorded"}
+    kept = session(line)  # a height of its own is never touched
+    f, g = tmp_path / "no-height.json", tmp_path / "own.json"
+    f.write_text(json.dumps(doc), encoding="utf-8")
+    g.write_text(json.dumps(kept), encoding="utf-8")
+    assert cli.main(["check-lap", str(f), str(g), "--set-height", "--install", str(install)]) == 0
+    out = json.loads(f.read_text(encoding="utf-8"))["laps"][0]
+    # The road, and the kerb (2 cm up) where the ring crosses it.
+    assert np.allclose(out["channels"]["y"], line[:, 1], atol=0.021) and out["meta"]["height"] == FILLED
+    assert json.loads(g.read_text(encoding="utf-8")) == kept
+    assert "height taken from the road" in capsys.readouterr().out

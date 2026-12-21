@@ -96,3 +96,32 @@ def check(doc: dict, road: Road) -> list[Result]:
         on = np.isfinite(y)
         out.append(Result(lap.get("lap", {}), 100.0 * float(on.mean()) if len(p) else 0.0, float(np.median(p[on, 1] - y[on])) if on.any() else float("nan")))
     return out
+
+
+#: What a lap's `meta.height` says once its height was taken from the road.
+FILLED = "the road under the car (heat3d-ac check-lap --set-height)"
+
+
+def set_height(doc: dict, road: Road) -> int:
+    """Laps recorded without a height (`meta.height`: `not recorded`) get the road's height under them; how many did."""
+    done = 0
+    for lap in doc["laps"] if doc.get("format") == "heat3d-session" else [doc]:
+        if (lap.get("meta") or {}).get("height") != "not recorded":
+            continue
+        ch = lap["channels"]
+        p = np.column_stack([np.array(ch[k], dtype=np.float64) for k in "xyz"])
+        y = road.under(p)
+        if not np.isfinite(y).any():
+            continue
+        # Where two roads lie above each other, the one nearest the height the lap had a moment ago.
+        known = np.isfinite(y)
+        i = np.arange(len(y))
+        p[:, 1] = np.interp(i, i[known], y[known])
+        y = road.under(p)
+        known = np.isfinite(y)
+        if known.any():
+            p[:, 1] = np.interp(i, i[known], y[known])
+        ch["y"] = [round(float(v), 3) for v in p[:, 1]]
+        lap["meta"] = {**lap.get("meta", {}), "height": FILLED}
+        done += 1
+    return done

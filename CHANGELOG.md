@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+- `check-lap --set-height`: laps recorded without a height (`meta.height: not recorded`, such as the agents' laps of the
+  AssettoCorsaGym dataset) get the height of the road under them, written into the file, so they lie on the course in 3D.
+
 ## 0.6.1
 
 - The road of tracks whose `surfaces.ini` names it with a dash or a digit (`TRM-BRC` at Barcelona, `MONZA-ASPH`,

@@ -237,7 +237,7 @@ def cmd_convert(a) -> int:
 
 def cmd_check_lap(a) -> int:
     from . import kn5
-    from .onroad import Road, check, road_triangles
+    from .onroad import Road, check, road_triangles, set_height
     from .track import find_layout
 
     install = _install(a.install)
@@ -259,6 +259,9 @@ def cmd_check_lap(a) -> int:
             except kn5.Unreadable as e:
                 print(f"{lay.id}: {e}", file=sys.stderr)
                 return 1
+        if a.set_height and set_height(doc, roads[lay.id]):
+            Path(f).write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+            print(f"{Path(f).name}: height taken from the road where the file had none")
         for r in check(doc, roads[lay.id]):
             if not r.lap.get("complete", True):
                 continue
@@ -315,6 +318,8 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("files", nargs="+", help="lap or session files")
     q.add_argument("--track", default=None, help="the track, with @layout, where the file does not name it as the game does")
     q.add_argument("--least", type=float, default=98.0, help="percent below which the exit status is 1 (default 98)")
+    q.add_argument("--set-height", action="store_true",
+                   help="laps recorded without a height get the road's under them, written back into the file")
     install_arg(q)
     q.set_defaults(run=cmd_check_lap)
 

@@ -87,7 +87,7 @@ start line and the cars are named as the game names them).
 | `course <lap or session file \| track[@layout]>` | one layout as a course: `<track>__<layout>.glb` and `.course.json`; from a lap file the layout is the one it names, or the one whose racing line the lap follows |
 | `cars [-o file.h3dcars] [--only ID...] [--no-textures]` | every car's shape in its default skin, in one car file |
 | `catalogue [--json] [-o file]` | the cars' cards and the tracks' layouts |
-| `check-lap <lap or session file ...> [--track track@layout]` | how much of each complete lap has the track's road under it, and how high above it the car's centre is |
+| `check-lap <lap or session file ...> [--track track@layout] [--set-height]` | how much of each complete lap has the track's road under it, and how high above it the car's centre is; `--set-height` gives laps recorded without a height (`meta.height: not recorded`) the road's height under them and writes it into the file |
 | `replays [folder]` | the replays found |
 | `convert <replay or folder> [-o out]` | replays into `heat3d-session` files, one per replay |
 
