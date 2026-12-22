@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,14 +31,50 @@ CUTOUT_SHADERS = ("ksPerPixelAT", "ksTree", "ksGrass", "ksFlags")
 GLASS_WORDS = ("glass", "vetro", "window", "windscreen", "glas")
 
 
+def dds_bitmask(raw: bytes) -> np.ndarray | None:
+    """An uncompressed DDS whose channels are bit masks (`DDPF_RGB`, 16, 24 or 32 bits a pixel: A4R4G4B4, R5G6B5,
+    A1R5G5B5, X8R8G8B8, ...) as RGBA uint8, its first level; None for any other file. Pillow reads some of these as
+    black (a layered ground's 16-bit mask came out all zero, so the ground showed its bare white tint)."""
+    if len(raw) < 128 or raw[:4] != b"DDS ":
+        return None
+    h, w = struct.unpack_from("<II", raw, 12)
+    flags, fourcc, bits = struct.unpack_from("<I4sI", raw, 80)
+    masks = struct.unpack_from("<4I", raw, 92)
+    if not flags & 0x40 or fourcc != b"\0\0\0\0" or bits not in (16, 24, 32) or w < 1 or h < 1:
+        return None
+    size = w * h * bits // 8
+    if len(raw) < 128 + size:
+        return None
+    b = np.frombuffer(raw, np.uint8, size, 128).reshape(-1, bits // 8)
+    px = np.zeros(len(b), np.uint32)
+    for k in range(bits // 8):
+        px |= b[:, k].astype(np.uint32) << (8 * k)
+    out = np.empty((len(b), 4), np.uint8)
+    for c, m in enumerate(masks):
+        if c == 3 and not flags & 0x1:
+            m = 0
+        if not m:
+            out[:, c] = 255 if c == 3 else 0
+            continue
+        shift = (m & -m).bit_length() - 1
+        top = m >> shift
+        out[:, c] = np.round(((px & m) >> shift).astype(np.float64) * 255.0 / top).astype(np.uint8)
+    return out.reshape(h, w, 4)
+
+
 def decode(raw: bytes, largest: int = LARGEST) -> np.ndarray | None:
-    """RGBA uint8 (h, w, 4), at most `largest` pixels across; None if Pillow cannot read it."""
+    """RGBA uint8 (h, w, 4), at most `largest` pixels across; None if it cannot be read (bit-mask DDS here, the rest
+    by Pillow)."""
     from PIL import Image
 
     try:
-        with Image.open(io.BytesIO(raw)) as im:
-            im.load()
-            rgba = im.convert("RGBA")
+        own = dds_bitmask(raw)
+        if own is not None:
+            rgba = Image.fromarray(own, "RGBA")
+        else:
+            with Image.open(io.BytesIO(raw)) as im:
+                im.load()
+                rgba = im.convert("RGBA")
     except Exception:  # noqa: BLE001 - any decoder failure means "not readable"
         return None
     w, h = rgba.size
@@ -45,7 +82,10 @@ def decode(raw: bytes, largest: int = LARGEST) -> np.ndarray | None:
         return None
     scale = largest / max(w, h)
     if scale < 1:
-        rgba = rgba.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
+        # Each channel on its own: Pillow weights an RGBA image's colour by its alpha when it resizes, and a
+        # layered ground's mask (its layer weights in all four channels, alpha often 0) came out black.
+        size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        rgba = Image.merge("RGBA", [band.resize(size, Image.LANCZOS) for band in rgba.split()])
     return np.asarray(rgba, dtype=np.uint8)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+
+## Unreleased
+
+- Layered ground (`ksMultilayer`) no longer shows its bare white tint: its 16-bit mask (A4R4G4B4) is read by its bit
+  masks, and textures are shrunk channel by channel (Pillow weighted the colour by alpha, which turned a mask whose
+  alpha is 0 black, and darkened every texel with little alpha). On the test level the grass went from white to
+  its green-brown layers.
 ## 0.6.2
 
 - `check-lap --set-height`: laps recorded without a height (`meta.height: not recorded`, such as the agents' laps of the

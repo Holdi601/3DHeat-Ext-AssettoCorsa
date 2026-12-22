@@ -156,3 +156,27 @@ def test_a_detail_stretched_far_past_the_image_is_cropped_not_scaled_up():
     # Repeats of at least one across still tile as before.
     two = textures.tiled(detail, 2.0, 512, 512)
     assert two.shape == (512, 512, 3) and np.allclose(two[0, 0], two[256, 256])
+
+
+def dds_argb4444(rgba: np.ndarray) -> bytes:
+    """A 16-bit A4R4G4B4 DDS, as a layered ground's mask often is."""
+    h, w = rgba.shape[:2]
+    head = bytearray(128)
+    head[:4] = b"DDS "
+    struct.pack_into("<IIIII", head, 4, 124, 0x100F, h, w, w * 2)
+    struct.pack_into("<II", head, 76, 32, 0x41)
+    struct.pack_into("<IIIII", head, 88, 16, 0x0F00, 0x00F0, 0x000F, 0xF000)
+    q = (rgba.astype(np.uint32) // 17).astype(np.uint16)
+    px = (q[:, :, 3] << 12) | (q[:, :, 0] << 8) | (q[:, :, 1] << 4) | q[:, :, 2]
+    return bytes(head) + px.astype("<u2").tobytes()
+
+
+def test_a_sixteen_bit_mask_with_no_alpha_keeps_its_weights_when_shrunk():
+    # A layered ground's mask: red where layer R shows, green where G does, its alpha (layer A) 0 everywhere.
+    mask = np.zeros((16, 16, 4), np.uint8)
+    mask[:, :8, 0] = 255
+    mask[:, 8:, 1] = 255
+    got = textures.decode(dds_argb4444(mask), largest=8)
+    assert got.shape == (8, 8, 4)
+    assert (got[:, :3, 0] >= 250).all() and (got[:, 5:, 1] >= 250).all() and (got[:, :, 3] == 0).all()
+    assert textures.decode(dds_argb4444(mask))[0, 0].tolist() == [255, 0, 0, 0]
