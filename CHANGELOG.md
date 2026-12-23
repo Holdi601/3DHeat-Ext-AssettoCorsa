@@ -1,6 +1,12 @@
 # Changelog
 
 
+## Unreleased
+
+- An extract that writes an empty or broken .glb (or any other empty file) is no longer recorded as
+  installed: the map fails with "<file>: empty or broken glTF, not installed", and the status shows such a
+  file already in the levels folder as `changed`, so the program offers to extract it again.
+
 ## 0.6.3
 
 - Layered ground (`ksMultilayer`) no longer shows its bare white tint: its 16-bit mask (A4R4G4B4) is read by its bit
