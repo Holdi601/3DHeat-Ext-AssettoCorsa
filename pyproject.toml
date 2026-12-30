@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heat3d-ext-ac"
-version = "0.6.3"
+version = "0.6.4"
 description = "Assetto Corsa tracks, cars and replays from your own install, for the 3DHeat viewer: track layouts as courses with the racing line, pit lane and timing lines, a car file with every car's shape, the catalogue, and replays as session files"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
+    "heat3d-gamefiles @ https://github.com/Holdi601/3DHeat-GameFiles/archive/b811a1cbcaff315a69d4033049f7aa1ef2604394.zip",
     "numpy>=2.0",
     "Pillow>=10.0",
 ]

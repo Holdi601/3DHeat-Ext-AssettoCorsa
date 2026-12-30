@@ -143,7 +143,7 @@ def cmd_course(a) -> int:
     if out.suffix.lower() == ".glb":
         out = out.parent
     try:
-        write(lay, out, scenery=not a.no_scenery, budget=a.detail_budget, textures=not a.no_textures)
+        write(lay, out, scenery=not a.no_scenery, budget=a.detail_budget, textures=not a.no_textures, lod_steps=not a.no_lod_steps)
     except kn5.Unreadable as e:
         print(f"{lay.id}: {e}", file=sys.stderr)
         return 1
@@ -293,6 +293,7 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("target", help="a lap or session file (its track and layout), or a track id, with @layout for one layout")
     q.add_argument("-o", "--out", default=None, help="the folder to write into (default: $HEAT3D_LEVELS/assetto-corsa/courses, else here)")
     install_arg(q)
+    q.add_argument("--no-lod-steps", action="store_true", help="keep the course as one mesh (default: its structures in cells with simplified shapes for the distance, so 3DHeat's Level detail has steps; Full stays the course as written)")
     q.add_argument("--no-scenery", action="store_true",
                    help="only the physical surfaces (road, kerbs, grass, walls), not everything else the game draws")
     q.add_argument("--scenery", action="store_true", help=argparse.SUPPRESS)  # the default since 0.5.0

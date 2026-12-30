@@ -397,7 +397,7 @@ def _r(a: np.ndarray, digits: int = 3) -> list[float]:
     return [round(float(v), digits) for v in a]
 
 
-def write(layout: Layout, out_dir: Path, *, scenery: bool = True, budget: int = 4_000_000, textures: bool = True, log=print) -> list[Path]:
+def write(layout: Layout, out_dir: Path, *, scenery: bool = True, budget: int = 4_000_000, textures: bool = True, log=print, lod_steps: bool = True) -> list[Path]:
     """The course of one layout: `<id>.glb` and `<id>.course.json`. Nothing is written when no model could be read."""
     course = build(layout, scenery=scenery, budget=budget, textures=textures, log=log)
     if not any(p.name.startswith(("ground:", "structure:", "scenery:")) for p in course.parts):
@@ -411,4 +411,10 @@ def write(layout: Layout, out_dir: Path, *, scenery: bool = True, budget: int = 
     info = out_dir / f"{stem}.course.json"
     info.write_text(json.dumps(course.info, separators=(",", ":")), encoding="utf-8")
     log(f"wrote {model.name} ({size} bytes) and {info.name}")
+    if lod_steps:
+        # Detail steps for 3DHeat (3DHeat-GameFiles lod-steps): structures in cells with simplified shapes, Full as written.
+        from heat3d_gamefiles.lodcells import add_lod_steps
+
+        st = add_lod_steps(model)
+        log(f"detail steps left out: {st['skipped']}" if st.get("skipped") else f"detail steps: {st['cells']} cells, triangles by step {st['steps']}")
     return [model, info]
