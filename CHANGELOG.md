@@ -1,6 +1,11 @@
 # Changelog
 
 
+## 0.6.5
+
+- **Lap times out of a replay are exact.** They were told in steps of 30 thousandths of a second, so two close laps could
+  change places. Convert your replays again to get this.
+
 ## 0.6.4
 
 - **Grass and ground have their real colours.** On many tracks they were white or too dark. Extract your courses
@@ -24,7 +29,7 @@
   and no longer holds the PC up while it runs.
 - Everything since 0.6.2 is in this version too; the changes of 0.6.3 are listed in `CHANGELOG.md`.
 
-## Unreleased
+## 0.6.5
 
 - An extract that writes an empty or broken .glb (or any other empty file) is no longer recorded as
   installed: the map fails with "<file>: empty or broken glTF, not installed", and the status shows such a

@@ -225,11 +225,15 @@ def channels(car: ReplayCar, dt: float) -> dict[str, np.ndarray]:
 
 
 def cut(ch: dict[str, np.ndarray], gate: tuple[tuple[float, float, float], tuple[float, float, float]] | None,
-        minimum: float = 300.0) -> list[tuple[int, int, bool]]:
-    """Where a run crosses the start and finish line (`gate`: its two ends), as (from, to, complete) pieces."""
+        minimum: float = 300.0) -> list[tuple[int, int, bool, float]]:
+    """
+    Where a run crosses the start and finish line (`gate`: its two ends), as (from, to, complete, frames) pieces.
+    `frames`: how long it took in frames, from where the line was crossed between two of them: frames are 30 ms apart,
+    and laps are told apart by thousandths.
+    """
     n = len(ch["x"])
     if gate is None or n < 2:
-        return [(0, n - 1, False)]
+        return [(0, n - 1, False, float(n - 1))]
     (ax, _, az), (bx, _, bz) = gate
     x, z = ch["x"], ch["z"]
     # Which side of the line each sample is on, and whether it is within the gate's span.
@@ -239,6 +243,7 @@ def cut(ch: dict[str, np.ndarray], gate: tuple[tuple[float, float, float], tuple
     if not crossings:
         crossings = [i + 1 for i in range(n - 1) if side[i] > 0 >= side[i + 1] and -0.25 <= along[i] <= 1.25]
     bounds = [0, *crossings, n - 1]
+    at = [0.0, *(i - float(side[i] / (side[i] - side[i - 1])) for i in crossings), float(n - 1)]
     out = []
     for k in range(len(bounds) - 1):
         a, b = bounds[k], bounds[k + 1]
@@ -246,7 +251,7 @@ def cut(ch: dict[str, np.ndarray], gate: tuple[tuple[float, float, float], tuple
             continue
         complete = 0 < k < len(bounds) - 2
         if complete or ch["distance"][b] - ch["distance"][a] >= minimum:
-            out.append((a, b, complete))
+            out.append((a, b, complete, at[k + 1] - at[k]))
     return out
 
 
@@ -254,7 +259,7 @@ def _clean(v: float, digits: int = 4):
     return round(float(v), digits) if math.isfinite(v) else None
 
 
-def _lap_doc(ch: dict[str, np.ndarray], a: int, b: int, complete: bool, number: int, units_dt: float) -> dict:
+def _lap_doc(ch: dict[str, np.ndarray], a: int, b: int, complete: bool, number: int, seconds: float) -> dict:
     cols = {}
     for name, values in ch.items():
         part = values[a : b + 1]
@@ -264,7 +269,7 @@ def _lap_doc(ch: dict[str, np.ndarray], a: int, b: int, complete: bool, number: 
     return {
         "format": "heat3d-lap",
         "version": 1,
-        "lap": {"number": number, "seconds": round((b - a) * units_dt, 3), "complete": complete,
+        "lap": {"number": number, "seconds": round(seconds, 3), "complete": complete,
                 "metres": round(float(ch["distance"][b] - ch["distance"][a]), 1)},
         "meta": {"discipline": "circuit", "source": "replay"},
         "units": {"time": "s", "distance": "m", "speed": "m/s", "steerAngle": "rad at the wheels", "wheelLoad": "N",
@@ -284,8 +289,8 @@ def session(replay: Replay, *, gate=None, names: dict[str, str] | None = None, p
             continue
         info = {"id": car.model, "name": names.get(car.model, car.model), "skin": car.skin}
         if car.index == player:
-            for number, (a, b, complete) in enumerate(cut(ch, gate)):
-                doc = _lap_doc(ch, a, b, complete, number, replay.dt)
+            for number, (a, b, complete, frames) in enumerate(cut(ch, gate)):
+                doc = _lap_doc(ch, a, b, complete, number, frames * replay.dt)
                 doc["car"] = dict(info, driver=car.driver)
                 laps.append(doc)
         else:

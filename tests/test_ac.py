@@ -222,3 +222,14 @@ def test_car_origin_from_the_games_sound_list(tmp_path):
     assert by_id["other_coupe"].card()["origin"] == "mod"
     result = cars.build_pack(install, tmp_path / "out.h3dcars", log=lambda *_: None)
     assert result["skipped"]["dlc_not_owned"] == "not installed (its folder is empty)"
+
+
+def test_a_laps_time_is_from_where_the_line_was_crossed_not_from_the_frame_after(tmp_path):
+    # Laps of 20.007 s and frames every 30 ms: told by the frames alone they were 20.01 or 19.98 s.
+    t = np.arange(4 * 667) * 0.030
+    a = 2 * np.pi * t / 20.007 + 1.0
+    f = tmp_path / "laps.acreplay"
+    replay.write_test_replay(f, [("testa_roadster", "Me", np.stack([60 * np.cos(a), 0 * a, 60 * np.sin(a)], 1))])
+    doc = replay.session(replay.read(f), gate=((52.0, 0.0, 0.0), (68.0, 0.0, 0.0)))
+    whole = [l["lap"]["seconds"] for l in doc["laps"] if l["lap"]["complete"]]
+    assert len(whole) == 3 and whole == pytest.approx([20.007] * 3, abs=0.0015)
