@@ -233,3 +233,14 @@ def test_a_laps_time_is_from_where_the_line_was_crossed_not_from_the_frame_after
     doc = replay.session(replay.read(f), gate=((52.0, 0.0, 0.0), (68.0, 0.0, 0.0)))
     whole = [l["lap"]["seconds"] for l in doc["laps"] if l["lap"]["complete"]]
     assert len(whole) == 3 and whole == pytest.approx([20.007] * 3, abs=0.0015)
+
+
+def test_a_lap_says_when_it_began_on_the_other_cars_clock(tmp_path):
+    # Six seconds on the grid, 30 m before the line: too short a piece for a lap, but the others' clock ran through it.
+    t = np.arange(3 * 667) * 0.030
+    a = 2 * np.pi * np.maximum(0.0, t - 6.0) / 20.007 - 0.5
+    f = tmp_path / "grid.acreplay"
+    replay.write_test_replay(f, [("testa_roadster", "Me", np.stack([60 * np.cos(a), 0 * a, 60 * np.sin(a)], 1))])
+    doc = replay.session(replay.read(f), gate=((52.0, 0.0, 0.0), (68.0, 0.0, 0.0)))
+    first = doc["laps"][0]["lap"]
+    assert first["complete"] and first["start"] == pytest.approx(6.0 + 20.007 * 0.5 / (2 * np.pi), abs=0.05)

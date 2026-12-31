@@ -270,7 +270,9 @@ def _lap_doc(ch: dict[str, np.ndarray], a: int, b: int, complete: bool, number: 
         "format": "heat3d-lap",
         "version": 1,
         "lap": {"number": number, "seconds": round(seconds, 3), "complete": complete,
-                "metres": round(float(ch["distance"][b] - ch["distance"][a]), 1)},
+                "metres": round(float(ch["distance"][b] - ch["distance"][a]), 1),
+                # On the clock of `others`: a short piece before the first lap, such as the wait on the grid, is no lap.
+                "start": round(float(ch["time"][a]), 3)},
         "meta": {"discipline": "circuit", "source": "replay"},
         "units": {"time": "s", "distance": "m", "speed": "m/s", "steerAngle": "rad at the wheels", "wheelLoad": "N",
                   "wheelSpeed": "rad/s", "fuel": "l"},

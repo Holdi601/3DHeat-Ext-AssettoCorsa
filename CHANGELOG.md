@@ -5,6 +5,8 @@
 
 - **Lap times out of a replay are exact.** They were told in steps of 30 thousandths of a second, so two close laps could
   change places. Convert your replays again to get this.
+- **The car ahead is found from the start of a race on.** The time on the grid was left out, so the other cars were
+  looked for in the wrong place. Convert your replays again to get this too.
 
 ## 0.6.4
 
